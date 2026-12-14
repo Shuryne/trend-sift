@@ -1,0 +1,593 @@
+/* The toolbar and the paper share the same outer edges. */
+.journal {
+  --content-width: var(--reader-width);
+  font-variant-numeric: tabular-nums;
+}
+.journal.layout-split {
+  --content-width: var(--reader-wide);
+}
+.journal .topbar-inner,
+.journal main {
+  max-width: calc(var(--content-width) + var(--reader-inset) * 2);
+  padding-inline: var(--reader-inset);
+  margin-inline: auto;
+}
+.journal .topbar-inner {
+  min-height: 70px;
+  gap: 14px;
+  padding-block: 8px;
+}
+.search-box,
+.saved-toggle,
+.journal-actions button,
+.sort-control,
+.calendar-trigger,
+.calendar-turn button,
+.calendar-latest,
+.show-all,
+.latest-button {
+  display: inline-flex;
+  gap: var(--control-gap);
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-compact);
+  border-radius: var(--control-radius);
+  font-size: var(--text-control);
+  white-space: nowrap;
+  padding: 0;
+}
+.search-box {
+  margin-left: auto;
+  width: 246px;
+  height: 38px;
+  padding: 0 11px;
+  background: var(--search-bg);
+  color: var(--muted);
+}
+.search-box input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+}
+.search-box input::placeholder {
+  color: var(--muted);
+}
+.search-box:focus-within,
+.sort-control:focus-within {
+  outline: var(--focus-ring);
+  outline-offset: 3px;
+}
+.search-box kbd {
+  font-size: var(--text-caption);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+.search-box button {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+}
+.saved-toggle {
+  padding-inline: 9px;
+  gap: 6px;
+}
+.saved-toggle[aria-pressed="true"] {
+  color: var(--bookmark);
+  background: var(--bookmark-surface);
+}
+.journal .count {
+  min-width: 0;
+  padding: 1px 5px;
+  font-weight: 500;
+}
+.journal-layout {
+  display: grid;
+  align-items: start;
+  gap: var(--reader-gap);
+  grid-template-columns: minmax(0, 1fr) var(--calendar-width);
+  padding-top: 32px;
+}
+.journal-sheet {
+  min-width: 0;
+  grid-column: 1;
+  grid-row: 1;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px var(--sheet-inset) 28px;
+  background: var(--surface);
+  box-shadow: var(--sheet-edge);
+}
+.journal-head,
+.journal-tools,
+.journal .board-header,
+.calendar-month,
+.calendar-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.issue-date,
+.issue-fallback {
+  margin: 0;
+}
+.issue-date time {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  font: 600 1rem/1.7 var(--font-editorial);
+}
+.issue-date time > span:first-child {
+  font: normal var(--text-day)/0.97 var(--font-editorial);
+  color: var(--vermilion);
+  letter-spacing: -0.055em;
+}
+.issue-fallback {
+  font-size: var(--text-title);
+}
+.archive-navigation,
+.journal-actions,
+.source-tabs,
+.calendar-turn,
+.calendar-month-selects {
+  display: flex;
+  align-items: center;
+}
+.archive-navigation {
+  gap: var(--control-gap);
+}
+.archive-navigation .latest-button {
+  width: var(--control-compact);
+  min-height: var(--control-compact);
+  box-shadow: inset 0 0 0 1px var(--border);
+  border-radius: 50%;
+}
+.journal-tools {
+  border-bottom: 1px solid var(--border);
+  margin-top: 16px;
+  min-height: 49px;
+}
+.source-tabs {
+  gap: 24px;
+}
+.source-tabs button {
+  position: relative;
+  font-weight: 500;
+  font-size: 0.9375rem;
+  padding: 0;
+  color: var(--muted);
+  min-height: 49px;
+  white-space: nowrap;
+}
+.source-tabs button[aria-selected="true"],
+.source-tabs button:hover:not(:disabled) {
+  color: var(--accent);
+  background: none;
+}
+.source-tabs button[aria-selected="true"] {
+  font-weight: 650;
+}
+.source-tabs button[aria-selected="true"]:after {
+  content: "";
+  position: absolute;
+  height: 2px;
+  inset: auto 0 -1px;
+  background: currentColor;
+}
+.journal-actions,
+.card-actions {
+  color: var(--muted);
+}
+.journal-actions button,
+.sort-control {
+  width: var(--control-compact);
+}
+.sort-control {
+  position: relative;
+}
+.sort-control select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+}
+.sort-control:hover,
+.sort-control.is-popular {
+  background: var(--subtle);
+  color: var(--accent);
+}
+/* One unbroken sheet. The archive and featured panels deliberately reuse the same rows. */
+.board-grid,
+.board-grid > div {
+  min-width: 0;
+}
+.journal .board-panel {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+  margin-top: 24px;
+}
+.journal .board-header {
+  border: 0;
+  padding: 0;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.journal .board-title {
+  min-block-size: 0;
+  gap: 8px;
+}
+.journal .board-title h2 {
+  font-weight: 700;
+}
+.journal .board-header time {
+  font-size: var(--text-caption);
+  color: var(--muted);
+}
+.hn-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 1.4em;
+  height: 1.4em;
+  font:
+    500 1em/1 Arial,
+    sans-serif;
+  color: white;
+  background: var(--hn-mark);
+  border-radius: 4px;
+}
+.journal .period-tabs {
+  margin: 0;
+}
+.journal .trend-card {
+  padding: var(--item-inset) 0 calc(var(--item-inset) - 6px);
+}
+.journal .card-meta {
+  font-size: var(--text-caption);
+  gap: 0 8px;
+  margin: var(--row-gap) 0 0;
+}
+.journal .card-meta-stats {
+  gap: 6px 16px;
+}
+.journal .card-meta-stats svg {
+  width: 15px;
+  height: 15px;
+}
+.journal .card-actions {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+.journal .board-footer {
+  padding: 12px 0 0;
+  border: 0;
+}
+.show-all {
+  display: flex;
+  margin: 10px 0 0 auto;
+  font-size: var(--text-meta);
+  color: var(--accent);
+  padding-inline: 10px;
+}
+.journal .page-footer {
+  margin-top: 24px;
+  border-top: 1px solid var(--border);
+}
+.journal .reader-nav {
+  flex-basis: 100%;
+}
+.journal .issue-intro {
+  max-width: 800px;
+  margin: 18px auto 0;
+}
+.journal .issue-jump {
+  margin-top: 4px;
+}
+/* Right-hand month with an inline, collapsible equivalent on narrow screens. */
+.archive-calendar {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  position: sticky;
+  top: 26px;
+}
+.archive-calendar h2 {
+  font: 700 1.625rem/1.45 var(--font-editorial);
+  margin: 7px 0 19px;
+}
+.archive-calendar h2 a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.calendar-month-view {
+  border-top: 2px solid var(--text);
+  padding: 16px 0 12px;
+}
+.calendar-month {
+  gap: 4px;
+}
+.calendar-month-selects select {
+  appearance: none;
+  border-radius: 6px;
+  padding: 0 3px;
+  min-height: var(--control-compact);
+  font-weight: 620;
+  font-size: 1rem;
+  background: none;
+}
+.calendar-month-selects select:hover {
+  background: var(--subtle);
+}
+.calendar-turn button {
+  width: var(--control-compact);
+}
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px 1px;
+  text-align: center;
+  margin: 15px 0 19px;
+  font-size: var(--text-control);
+}
+.calendar-weekday {
+  font-size: var(--text-caption);
+  color: var(--muted);
+  line-height: 25px;
+}
+.calendar-day {
+  position: relative;
+  min-height: var(--control-compact);
+  font-weight: 600;
+  padding: 0;
+  border-radius: var(--control-radius);
+}
+.calendar-day:disabled {
+  opacity: 1;
+  color: var(--calendar-muted);
+  font-weight: 400;
+}
+.calendar-day:enabled::after,
+.calendar-foot span::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--vermilion);
+}
+.calendar-day:enabled::after {
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  transform: translateX(-50%);
+}
+.calendar-day[aria-pressed="true"],
+.edition-strip button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+.calendar-day[aria-pressed="true"]::after {
+  background: var(--calendar-on-accent);
+}
+.calendar-day[aria-pressed="true"]:hover:not(:disabled),
+.edition-strip button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--link-hover);
+}
+.calendar-foot {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+  color: var(--muted);
+  font-size: var(--text-caption);
+}
+.calendar-foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.calendar-foot span::before {
+  width: 6px;
+  height: 6px;
+}
+.calendar-latest {
+  font-size: var(--text-meta);
+  color: var(--accent);
+}
+.calendar-latest:disabled {
+  opacity: 0.65;
+}
+.edition-strip {
+  display: none;
+}
+@media (max-width: 980px) {
+  .calendar-grid {
+    gap: 2px;
+  }
+  .source-tabs {
+    gap: 15px;
+  }
+}
+@media (min-width: 761px) {
+  .layout-split .board-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--reader-gap);
+  }
+  .layout-split .board-header {
+    min-height: var(--control-compact);
+  }
+  .layout-split .archive-calendar {
+    max-width: 620px;
+    width: 100%;
+    margin: auto;
+  }
+  .layout-split .journal-layout {
+    padding-top: 16px;
+    row-gap: 16px;
+  }
+  .layout-split .journal-sheet {
+    padding-top: 16px;
+  }
+  .layout-split .issue-date time > span:first-child {
+    font-size: 3.5rem;
+  }
+}
+@media (max-width: 760px) {
+  .journal .topbar-inner {
+    min-height: 56px;
+    gap: 0 10px;
+    justify-content: space-between;
+  }
+  .journal .brand {
+    font-size: 1.25rem;
+  }
+  .journal .brand-mark {
+    width: 20px;
+    height: 24px;
+  }
+  .journal .search-box {
+    order: 3;
+    flex-basis: 100%;
+    margin-top: 6px;
+  }
+  .search-box kbd,
+  .saved-toggle .count,
+  .journal .domain {
+    display: none;
+  }
+  .search-box input {
+    font-size: 1rem;
+  }
+  .journal-layout {
+    padding-top: 15px;
+  }
+  .journal-sheet {
+    padding-block: 16px;
+  }
+  .issue-date time {
+    font-size: var(--text-control);
+  }
+  .journal-tools {
+    margin-top: 5px;
+    min-height: 43px;
+    gap: 4px;
+  }
+  .source-tabs button {
+    font-size: var(--text-control);
+    min-height: 44px;
+  }
+  .journal-actions button,
+  .sort-control {
+    width: 32px;
+  }
+  .journal .board-panel {
+    margin-top: 14px;
+  }
+  .journal .board-title {
+    gap: 6px;
+  }
+  .journal .board-header time {
+    font-size: 0.6875rem;
+  }
+  .journal .period-tabs button {
+    padding-inline: 8px;
+  }
+  .journal .rank {
+    min-width: 20px;
+  }
+  .journal .board-facts {
+    flex: 1 1 155px;
+  }
+  .journal .card-meta-stats {
+    gap: 5px 9px;
+  }
+  .journal .reader-nav {
+    order: 0;
+  }
+}
+@media (max-width: 370px) {
+  .source-tabs {
+    gap: 9px;
+  }
+  .source-tabs button {
+    font-size: 0.8125rem;
+  }
+  .journal-actions button,
+  .sort-control {
+    width: 28px;
+  }
+  .journal .board-title h2 {
+    font-size: 1rem;
+  }
+  .journal .card-meta-stats {
+    gap: 3px 6px;
+  }
+}
+@media (max-height: 550px) {
+  .archive-calendar {
+    position: static;
+  }
+}
+/* The strip is also used in the optional two-board view. */
+.journal.layout-split .journal-layout {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.layout-split .archive-calendar {
+  position: static;
+}
+.layout-split .archive-calendar h2,
+.layout-split .calendar-month-view:not(.is-open) {
+  display: none;
+}
+.layout-split .edition-strip {
+  display: flex;
+}
+@media (max-width: 760px) {
+  .journal-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .archive-calendar {
+    position: static;
+  }
+  .archive-calendar h2,
+  .calendar-month-view:not(.is-open) {
+    display: none;
+  }
+  .edition-strip {
+    display: flex;
+  }
+}
+.edition-strip {
+  gap: 4px;
+}
+.edition-strip button {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  padding: 5px 0;
+  border-radius: var(--control-radius);
+}
+.edition-strip :is(span, strong) {
+  display: block;
+}
+.edition-strip span {
+  font-size: var(--text-caption);
+}
+.edition-strip strong {
+  font-size: 1.0625rem;
+}
+.edition-strip .calendar-trigger {
+  flex: 0 0 32px;
+}
+.calendar-month-view.is-open {
+  margin-top: 12px;
+}

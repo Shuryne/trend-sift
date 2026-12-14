@@ -1,10 +1,17 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import ReaderLikes from "./components/ReaderLikes";
+import "./styles/tokens.css";
 import "./styles/index.css";
+import "./styles/share.css";
+import "./styles/reading.css";
+import "./styles/journal.css";
+import "./styles/repositories.css";
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+const reader = document.getElementById("reader-likes");
+ReactDOM.createRoot(reader ?? document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    {reader ? <ReaderLikes /> : <App />}
   </React.StrictMode>,
 );

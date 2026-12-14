@@ -1,54 +1,94 @@
 import { useEffect, useId, useRef, useState } from "react";
-import {
-  CalendarDays,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-} from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 
-const isoDay = (date: Date) => date.toISOString().slice(0, 10);
-function shiftMonth(month: string, offset: number) {
-  const date = new Date(`${month}-01T00:00:00Z`);
-  date.setUTCMonth(date.getUTCMonth() + offset);
-  return isoDay(date).slice(0, 7);
+const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
+const parseDate = (day: string) => new Date(day + "T00:00:00Z");
+const weekDay = (day: string) => weekdays[parseDate(day).getUTCDay()];
+const monthNames = [
+  "一月",
+  "二月",
+  "三月",
+  "四月",
+  "五月",
+  "六月",
+  "七月",
+  "八月",
+  "九月",
+  "十月",
+  "十一月",
+  "十二月",
+];
+
+export function IssueDate({
+  date,
+  heading,
+}: {
+  date: string;
+  heading: string;
+}) {
+  const day = parseDate(date);
+  if (Number.isNaN(day.getTime()))
+    return <h1 className="issue-fallback">{heading}</h1>;
+  return (
+    <h1 className="issue-date">
+      <span className="sr-only">{heading} </span>
+      <time dateTime={date}>
+        <span>{date.slice(-2)}</span>
+        <span>
+          {monthNames[day.getUTCMonth()]}
+          <br />
+          星期{weekDay(date)}
+        </span>
+      </time>
+    </h1>
+  );
 }
+
+type Props = {
+  value: string;
+  dates: string[];
+  currentDate: string;
+  onChange: (value: string) => void;
+};
 
 export default function DateSelect({
   value,
   dates,
   currentDate,
   onChange,
-}: {
-  value: string;
-  dates: string[];
-  currentDate: string;
-  onChange: (value: string) => void;
-}) {
-  const today = isoDay(new Date());
-  const anchor =
-    /^\d{4}-\d{2}-\d{2}$/.test(currentDate) &&
-    !Number.isNaN(Date.parse(`${currentDate}T00:00:00Z`))
-      ? currentDate
-      : today;
+}: Props) {
+  const today = new Date().toISOString().slice(0, 10);
+  const anchor = Number.isNaN(parseDate(currentDate).getTime())
+    ? today
+    : currentDate;
+  const activeMonth = anchor.slice(0, 7);
+  const [month, setMonth] = useState(activeMonth);
   const [open, setOpen] = useState(false);
-  const [month, setMonth] = useState(anchor.slice(0, 7));
-  const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLElement>(null);
+  const calendar = useRef<HTMLDivElement>(null);
   const id = useId();
   const available = new Set(dates);
-  const months = [
-    ...new Set([...dates, anchor].map((date) => date.slice(0, 7))),
-  ].sort();
-  const years = [
-    ...new Set([...months, month].map((date) => date.slice(0, 4))),
-  ];
-  const first = new Date(`${month}-01T00:00:00Z`);
-  const start = (first.getUTCDay() + 6) % 7;
+  const months = Array.from(
+    new Set([...dates, anchor].map((d) => d.slice(0, 7))),
+  ).sort();
+  const years = Array.from(new Set(months.map((d) => d.slice(0, 4))));
+  const first = parseDate(month + "-01");
+  const offset = (first.getUTCDay() + 6) % 7;
   const daysInMonth = new Date(
     Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
   ).getUTCDate();
 
+  // Dates are newest first and may contain gaps. Always include the current edition.
+  const start = Math.max(
+    0,
+    Math.min(dates.indexOf(currentDate) - 3, dates.length - 7),
+  );
+  const strip = dates.slice(start, start + 7).reverse();
+  const previous = months.filter((item) => item < month).at(-1);
+  const next = months.find((item) => item > month);
+
+  useEffect(() => setMonth(activeMonth), [activeMonth, currentDate]);
   useEffect(() => {
     if (!open) return;
     const dismiss = (event: PointerEvent) => {
@@ -56,27 +96,27 @@ export default function DateSelect({
     };
     document.addEventListener("pointerdown", dismiss);
     const selected =
-      popup.current?.querySelector<HTMLButtonElement>(
-        'button[aria-pressed="true"]:not(:disabled)',
-      ) ||
-      popup.current?.querySelector<HTMLButtonElement>(
-        ".calendar-day:not(:disabled)",
+      calendar.current?.querySelector<HTMLButtonElement>(
+        '.calendar-day[aria-pressed="true"]:enabled',
+      ) ??
+      calendar.current?.querySelector<HTMLButtonElement>(
+        ".calendar-day:enabled, .calendar-latest:enabled",
       );
-    (
-      selected || popup.current?.querySelector<HTMLButtonElement>("button")
-    )?.focus();
+    selected?.focus({ preventScroll: true });
     return () => document.removeEventListener("pointerdown", dismiss);
   }, [open]);
 
-  function choose(date: string) {
-    onChange(date);
-    setOpen(false);
-    trigger.current?.focus();
+  function choose(day: string) {
+    onChange(day);
+    if (open) {
+      setOpen(false);
+      trigger.current?.focus({ preventScroll: true });
+    }
   }
-
   return (
-    <div
-      className="date-picker"
+    <aside
+      className="archive-calendar"
+      aria-label="往期归档"
       ref={root}
       onBlur={(event) => {
         if (
@@ -93,121 +133,132 @@ export default function DateSelect({
         }
       }}
     >
-      <button
-        ref={trigger}
-        className="date-control"
-        aria-label={`归档日期：${value || `最新${currentDate ? ` · ${currentDate}` : "归档"}`}`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => {
-          setMonth(anchor.slice(0, 7));
-          setOpen(!open);
-        }}
-      >
-        <CalendarDays size={14} />
-        <span>日期</span>
-        <span className="date-value">
-          {value ||
-            (currentDate ? `最新 · ${currentDate.slice(5)}` : "最新归档")}
-        </span>
-        <ChevronDown size={14} />
-      </button>
-      {open && (
-        <div
-          className="calendar-popover"
-          ref={popup}
-          id={id}
-          role="dialog"
-          aria-label="选择归档日期"
-        >
-          <button className="calendar-latest" onClick={() => choose("")}>
-            最新归档<span>{dates[0] || "暂无归档"}</span>
+      <h2>
+        <a href="/archive">往期归档</a>
+      </h2>
+      <div className="edition-strip">
+        {strip.map((day) => (
+          <button
+            key={day}
+            aria-label={day}
+            aria-pressed={day === currentDate}
+            onClick={() => choose(day)}
+          >
+            <span>{weekDay(day)}</span>
+            <strong>{Number(day.slice(-2))}</strong>
           </button>
-          <div className="calendar-month">
+        ))}
+        <button
+          ref={trigger}
+          className="calendar-trigger"
+          aria-controls={id}
+          aria-expanded={open}
+          aria-label="选择归档日期"
+          onClick={() => {
+            setMonth(activeMonth);
+            setOpen(!open);
+          }}
+        >
+          <CalendarDays size={18} aria-hidden="true" />
+        </button>
+      </div>
+      <div
+        ref={calendar}
+        id={id}
+        className={`calendar-month-view${open ? " is-open" : ""}`}
+      >
+        <div className="calendar-month">
+          <div className="calendar-month-selects">
+            <select
+              aria-label="年份"
+              value={month.slice(0, 4)}
+              onChange={(event) => {
+                const year = event.target.value;
+                const matching = months.filter((d) => d.startsWith(year));
+                const target = year + month.slice(4);
+                setMonth(matching.includes(target) ? target : matching[0]);
+              }}
+            >
+              {years.map((year) => (
+                <option key={year} value={year}>
+                  {year} 年
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="月份"
+              value={month}
+              onChange={(event) => setMonth(event.target.value)}
+            >
+              {months
+                .filter((d) => d.startsWith(month.slice(0, 4)))
+                .map((d) => (
+                  <option key={d} value={d}>
+                    {Number(d.slice(-2))} 月
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div className="calendar-turn">
             <button
               aria-label="上个月"
-              disabled={month <= months[0]}
-              onClick={() => setMonth(shiftMonth(month, -1))}
+              disabled={!previous}
+              onClick={() => previous && setMonth(previous)}
             >
-              <ChevronLeft size={16} />
+              <ChevronLeft size={15} />
             </button>
-            <div className="calendar-month-selects">
-              <select
-                aria-label="年份"
-                value={month.slice(0, 4)}
-                onChange={(event) => {
-                  const matching = months.filter((item) =>
-                    item.startsWith(event.target.value),
-                  );
-                  const target = `${event.target.value}-${month.slice(5)}`;
-                  setMonth(matching.includes(target) ? target : matching[0]);
-                }}
-              >
-                {years.map((year) => (
-                  <option key={year} value={year}>
-                    {year} 年
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="月份"
-                value={month.slice(5)}
-                onChange={(event) =>
-                  setMonth(`${month.slice(0, 4)}-${event.target.value}`)
-                }
-              >
-                {Array.from({ length: 12 }, (_, index) =>
-                  String(index + 1).padStart(2, "0"),
-                ).map((item) => (
-                  <option
-                    key={item}
-                    value={item}
-                    disabled={!months.includes(`${month.slice(0, 4)}-${item}`)}
-                  >
-                    {Number(item)} 月
-                  </option>
-                ))}
-              </select>
-            </div>
             <button
               aria-label="下个月"
-              disabled={month >= months[months.length - 1]}
-              onClick={() => setMonth(shiftMonth(month, 1))}
+              disabled={!next}
+              onClick={() => next && setMonth(next)}
             >
-              <ChevronRight size={16} />
+              <ChevronRight size={15} />
             </button>
           </div>
-          <div className="calendar-grid">
-            {["一", "二", "三", "四", "五", "六", "日"].map((day) => (
-              <span className="calendar-weekday" key={day}>
-                {day}
-              </span>
-            ))}
-            {Array.from({ length: 42 }, (_, index) => {
-              const day = index - start + 1;
-              if (day < 1 || day > daysInMonth) return <span key={index} />;
-              const date = `${month}-${String(day).padStart(2, "0")}`;
+        </div>
+        <div className="calendar-grid">
+          {[...weekdays.slice(1), "日"].map((day) => (
+            <span className="calendar-weekday" key={day}>
+              {day}
+            </span>
+          ))}
+          {Array.from(
+            { length: Math.ceil((offset + daysInMonth) / 7) * 7 },
+            (_, index) => {
+              const num = index - offset + 1;
+              if (num < 1 || num > daysInMonth) return <span key={index} />;
+              const day = `${month}-${String(num).padStart(2, "0")}`;
+              const disabled = !available.has(day);
               return (
                 <button
-                  key={index}
+                  key={day}
                   className="calendar-day"
-                  disabled={!available.has(date)}
-                  aria-label={`${date}${date === today ? "，今天" : ""}${!available.has(date) ? "，无归档" : ""}`}
-                  aria-pressed={date === currentDate}
-                  aria-current={date === today ? "date" : undefined}
-                  onClick={() => choose(date)}
+                  disabled={disabled}
+                  aria-label={day + (disabled ? "，无归档" : "")}
+                  aria-pressed={day === currentDate}
+                  aria-current={day === today ? "date" : undefined}
+                  onClick={() => choose(day)}
                 >
-                  {day}
+                  {num}
                 </button>
               );
-            })}
-          </div>
-          <p className="calendar-hint">
-            灰色日期暂无归档 · 圆点标记今天（UTC）
-          </p>
+            },
+          )}
         </div>
-      )}
-    </div>
+        <div className="calendar-foot">
+          <span>有归档的日期</span>
+          <button
+            className="calendar-latest"
+            disabled={!dates.length || (!value && month === activeMonth)}
+            onClick={() => {
+              setMonth(dates[0].slice(0, 7));
+              choose("");
+            }}
+          >
+            最近一期
+          </button>
+        </div>
+      </div>
+    </aside>
   );
 }
