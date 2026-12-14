@@ -1,74 +1,62 @@
 # 架构与数据分层
 
-## 模块边界
+[命令行](../src/trend_sift/cli/) 和 [定时任务](../src/trend_sift/scheduler.py) 调用同一套同步流水线。[FastAPI](../src/trend_sift/api/app.py) 提供网页和 JSON 接口，读取本地 SQLite 归档。浏览网页不会触发抓取、模型调用或飞书推送。
 
-```text
-cli/                 参数解析与终端展示
-scheduler.py         Web 进程内的每日定时任务
-core/                配置、SQLite 连接、schema、LLM 客户端
-notifications/       飞书协议与发送逻辑
-sources/github/      GitHub Trending 独立流水线
-sources/hacker_news/ Hacker News 独立流水线
-```
+## 数据流水线
 
-两个数据源共享配置、数据库连接、LLM 客户端和通知传输，但各自保留模型、抓取、解析、富化、
-摘要提示词和查询逻辑。新增数据源时不要求继承公共基类；只有出现稳定且相同的行为后才抽象。
+`run` 依次处理 GitHub 和 Hacker News，各自执行抓取、解析入库、富化、摘要和通知。两者共用配置、数据库连接、LLM 客户端与飞书传输。仓库与帖子使用不同的标识和指标，因此[各数据源](../src/trend_sift/sources/)独立维护模型、解析、查询和提示词。
 
-## 流水线
-
-每个数据源按 `fetch → enrich → summarize → notify` 执行。顶层 `run` 会依次运行两个数据源，
-一侧失败不会阻止另一侧执行。`--dry-run` 完成前面阶段并生成真实卡片预览，但不发送请求。
-
-## SQLite 分层
-
-| 层 | GitHub | Hacker News | 含义 |
+| 层 | GitHub | Hacker News | 用途 |
 |---|---|---|---|
-| 原始归档 | `gh_raw_pages` | `hn_raw_feeds` | gzip 压缩的原始 HTML/JSON |
-| 快照 | `gh_snapshots` | `hn_snapshots` | 按日期保存的不可变榜单记录 |
-| 富化 | `gh_repos` | `hn_stories` | API 元信息、README 或正文 |
-| 摘要 | `gh_summaries` | `hn_summaries` | 按 prompt 版本保存的派生结果 |
-| 通知 | `gh_notifications` | `hn_notifications` | 首次推送记录与幂等依据 |
+| 原始归档 | `gh_raw_pages` | `hn_raw_feeds` | gzip 压缩的 HTML 或 JSON，可供重放 |
+| 快照 | `gh_snapshots` | `hn_snapshots` | 每个日期和周期最近一次有效榜单 |
+| 富化 | `gh_repos` | `hn_stories` | 仓库元信息、README 或原文正文 |
+| 摘要 | `gh_summaries` | `hn_summaries` | 按条目和提示词版本保存 |
+| 通知 | `gh_notifications` | `hn_notifications` | 首次推送记录，供新条目标记和筛选使用 |
 
-`runs` 记录每次流水线状态。原始数据和派生结果分开后，可以从历史响应重放解析，也可以升级
-提示词后重算摘要而不污染抓取证据。
+- `runs` 记录抓取结果。等待抓取和富化请求时释放 SQLite 写锁。原始响应和整榜快照在同一事务更新，解析失败、写入失败或意外空榜均保留已有有效归档。没有旧归档时保留首次解析失败的响应，方便修复后用 `reparse` 按原抓取时间重放。
+- 榜单保留来源的热度排序，LLM 负责翻译和摘要，不再按主题筛选。HN 外链正文正常缓存 30 天，抓取失败缓存 1 天，便于瞬时故障后恢复。
+- [LLM 客户端](../src/trend_sift/core/llm.py) 遇到空正文且 `finish_reason=length` 时将输出额度翻倍，最多到 `LLM_SUMMARY_MAX_TOKENS`。其他空响应按原额度重试。强制刷新失败时保留同版本上次成功的摘要。
+- 网页取最新非空摘要，历史排名与指标取当期快照。飞书使用当前提示词版本，缺少摘要时仍可推送。GitHub 各周期按新增 Star 独立成卡，HN 按得分成卡。没有待推送条目时跳过。
+- `run --dry-run` 仍会抓取、写库并可能调用 LLM，跳过飞书发送和推送标记。默认 `digest` 重跑可能重复发送。`new_only` 只筛出尚无推送记录的条目。发送与本地记账分两步完成，中途失败后重试仍可能重复。
 
-## 时间语义
+## 时间与归档
 
-GitHub 默认使用 `Asia/Shanghai` 当天。HN 的得分需要时间积累，默认抓取 UTC 的两天前，
-也可以通过 `--hn-date` 或数据源命令的 `--date` 显式指定。两者不能共用一个含糊的日期参数。
+- GitHub 默认使用上海当天。Trending 只提供当前榜单，`--github-date` 和 GitHub 抓取时的 `--date` 指定写入日期。修复历史数据请用 `github reparse`，直接重抓会用当前榜单覆盖指定日期。
+- HN 按 UTC 内容日采集，默认延迟两天，给帖子留出积累分数的时间。先按 `HN_MIN_POINTS` 过滤，再取前 `HN_TOP_N` 条。`--hn-date` 或 HN 子命令的 `--date` 指定内容日。
+- [期号映射](../src/trend_sift/core/editions.py) 在初始化时补齐历史数据，新快照入库时登记。HN 期号按内容日加当时的 `HN_LAG_DAYS` 写入 `hn_editions`。之后调整延迟不会重排已登记的期号。
+- 日报取 GitHub 日榜日期与 HN 期号的并集。首次有数据时，`archive_window.first_edition` 固定最近至多 30 期中最早的日期。新日报持续追加，旧链接保留。更早的归档仍可阅读。
 
-## 网页与查询 API
+## 网页与接口
 
-`web/` 是独立的 React + TypeScript + Vite 工程，依赖与锁文件保存在该目录。
-`src/trend_sift/api/` 是 FastAPI 查询入口；启动时可按配置创建每日后台任务。
-查询路由只读取归档，定时任务通过线程调用抓取、摘要和通知流水线。
-第一版只有两个业务路由，暂时集中于 `app.py`；业务扩展时再拆分 `routes/` 与数据查询模块。
-HTTP 响应使用 `schemas.py` 的显式模型，不直接暴露完整 SQLite 行。
+[页面路由](../src/trend_sift/api/pages.py) 与 [JSON 路由](../src/trend_sift/api/routes/) 共用[榜单查询](../src/trend_sift/api/boards.py)。Jinja2 输出正文，Vite 清单定位静态资源。首页和日报嵌入当期 HN 和所选 GitHub 榜单，React 预取其他周期并处理搜索、排序和翻期。收藏和点赞状态单独加载。布局与交互见[设计系统](../DESIGN.md)。
 
-- `GET /api/github?period=daily&date=YYYY-MM-DD`
-- `GET /api/hacker-news?date=YYYY-MM-DD`
-- `GET /api/health`
+| 接口 | 行为 |
+|---|---|
+| `GET /api/health` | 检查归档数据库可读性 |
+| `GET /api/github?period=daily&date=YYYY-MM-DD` | 周期支持 `daily`、`weekly`、`monthly` |
+| `GET /api/hacker-news?date=YYYY-MM-DD` | 默认按内容日查询，加 `date_basis=edition` 按期号查询，`content_date` 为 UTC 内容日 |
+| `GET /api/bookmarks` | 返回共享收藏列表和是否需要写入口令 |
+| `POST /api/bookmarks/verify` | 校验 `X-Bookmark-Token`。启用口令后，新增和删除也要携带此请求头 |
+| `POST /api/bookmarks`、`DELETE /api/bookmarks` | 保存收藏，或按 `source` 与 `item_key` 删除 |
+| `POST /api/likes/query` | 每次传入 1～100 个条目，返回已归档条目的计数和当前游客的点赞状态 |
+| `PUT /api/likes/visitor`、`PUT /api/likes` | 创建或沿用游客 Cookie，再按 `source`、`item_key`、`liked` 设置目标状态 |
+| `POST /api/repo-clicks` | 汇总已登记项目的点击，成功返回 204 |
 
-省略日期时返回对应来源、周期的最新快照日期。响应包含 `date`、倒序 `dates`、
-`updated_at` 与 `items`。指定没有快照的合法日期返回空列表；非法日期或周期返回 422。
-HN API 默认仍按内容日期查询；Web 传 `date_basis=edition` 时，查询日期减去配置的 `HN_LAG_DAYS`，
-返回的 `date` / `dates` 为期数日期，`content_date` 始终为实际 UTC 内容日期。
-该映射按当前配置计算，不使用补抓或重跑的执行时间；缺失的期数不回退到其他内容日期。
-每个条目选择最新非空摘要，避免多个提示词版本导致重复条目；摘要未冻结到历史日期。
-搜索与排序在前端对当前完整榜单执行，目前无需分页；跨日期全文检索应另增后端接口。
+榜单接口省略日期时取该来源和周期的最新数据。返回 `date`、倒序 `dates`、`updated_at` 和 `items`。合法日期无快照时列表为空，非法日期或周期返回 422。GitHub 的 `is_new`、`first_seen` 和 `days_on_board` 只使用截至所选日期的记录，跨周期按天去重。`previous_rank` 取同周期上一份可用榜单的排名。
 
-启动时幂等初始化已有 schema，每次查询使用独立的 SQLite 只读连接。Web 服务与批处理
-共享项目 data/ 挂载目录，延续 WAL 模式；不适合让多个服务器跨网络文件系统共享 SQLite。
-生产环境由 Python 提供前端构建产物，页面和 API 同源；开发时 Vite 代理 `/api`。
-视觉规范见 [网页设计规范](design-system.md)。
+`bookmarks` 是全站共享列表。`likes` 按来源、条目标识、匿名访客 ID 去重，跨日期与榜单共享赞数。点赞写入在同一事务中检查条目和当前状态，重复设置相同状态不增加计数。无有效身份、条目不存在、请求过频分别返回 401、404、429。部署时参见[收藏与点赞](deployment.md#收藏与点赞)。
 
-GitHub 响应额外提供 `is_new`、`days_on_board`、`first_seen`。统计仅使用不晚于所选快照日期的本地归档，
-跨周期按日期去重；累计在榜天数不包含缺失日期，不等同于连续上榜天数。
+## 项目库与上榜历史
 
-## 定时执行
+[登记逻辑](../src/trend_sift/sources/github/store.py) 按完整仓库名忽略大小写统计。首次初始化扫描历史数据，后续写入快照或摘要时只检查本批仓库。以下条件必须同时满足。
 
-Compose 运行单个 Web 服务、单 worker，启动时创建 `scheduler.daily_loop`。
-默认每天 `Asia/Shanghai` 09:00，可通过 `SCHEDULE_TIME` 和 `SCHEDULE_TIMEZONE` 修改。
-启动后等待下一次计划时间，不补跑。同步流水线在线程中执行，结束后再等待下一次，不会在
-进程内重叠；关闭时取消定时等待，已经开始的同步线程不能被 asyncio 强制取消。
-不增加调度状态表、整批自动重试或跨进程锁；手动执行应避开定时抓取。
+- 累计上榜至少 7 个不同日期，同一天跨榜只计一次。
+- 覆盖至少两类榜单，且有非空中文摘要。
+- 至少两个不同日期上过日榜，日榜最佳排名进入前五。
+
+`gh_public_repos` 只追加小写仓库名。项目下榜或修正排名后保留地址。全部快照移除后，详情返回 404，目录和站点地图同步隐藏。大小写变体重定向到小写路径，仓库改名或转移不会自动合并。
+
+[项目目录](../src/trend_sift/api/repositories.py) 按最近上榜日期、累计天数降序排列。详情按周期展示排名、当时的总 Star 和当期增量。图表跳过缺失日期并断开连线，周榜和月榜的增量窗口有重叠，不能逐日累加。HN 讨论只匹配原文直达 GitHub 仓库首页的链接，按帖子 ID 去重，忽略 Issue、PR 和仅标题相似的帖子。
+
+[前端](../web/src/repositories.ts) 在浏览器本地筛选项目。点击请求只传仓库、操作和来源类别，不携带 Cookie、搜索词或原始来路。禁用脚本或开启 DNT、GPC 时不发送。`gh_repo_clicks` 按上海日期汇总，记录进入详情、打开 GitHub、查看讨论和返回榜单等操作，不记录访客标识。计数代表操作次数，无法推算独立访客数。
