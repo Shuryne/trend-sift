@@ -27,6 +27,7 @@ var/
 # Python
 .venv/
 venv/
+.uv-cache/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -54,13 +55,18 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
-# Frontend and browser verification
+# 前端依赖与构建缓存
 node_modules/
 .npm/
+.pnpm-store/
 .vite/
+.vite-temp/
 *.tsbuildinfo
+
+# 测试报告与浏览器验证产物
 coverage/
 playwright-report/
+blob-report/
 test-results/
 output/
 .playwright-cli/
