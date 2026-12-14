@@ -211,7 +211,8 @@ def test_bookmarks_crud_and_passcode_protection(tmp_path: Path) -> None:
         "period": "daily",
     }
     with TestClient(create_app(db, bookmark_token="secret-123")) as client:
-        listing = client.get("/api/bookmarks")
+        headers = {"X-Bookmark-Token": "secret-123"}
+        listing = client.get("/api/bookmarks", headers=headers)
         assert listing.status_code == 200
         assert listing.json() == {"auth_required": True, "items": []}
 
@@ -232,7 +233,6 @@ def test_bookmarks_crud_and_passcode_protection(tmp_path: Path) -> None:
             == 401
         )
 
-        headers = {"X-Bookmark-Token": "secret-123"}
         bad_url = {**payload, "url": "javascript:alert(1)"}
         assert client.post("/api/bookmarks", json=bad_url, headers=headers).status_code == 422
 
@@ -251,7 +251,14 @@ def test_bookmarks_crud_and_passcode_protection(tmp_path: Path) -> None:
         assert updated.status_code == 200
         assert updated.json()["summary_zh"] == "更新后的中文摘要。"
 
-        items = client.get("/api/bookmarks").json()["items"]
+        for guest_headers in ({}, {"X-Bookmark-Token": "wrong"}):
+            denied = client.get("/api/bookmarks", headers=guest_headers)
+            assert denied.status_code == 401
+            assert "items" not in denied.json()
+            assert denied.headers["cache-control"] == "private, no-store"
+        denied = client.get("/api/bookmarks", headers={b"X-Bookmark-Token": b"\xe9"})
+        assert denied.status_code == 401
+        items = client.get("/api/bookmarks", headers=headers).json()["items"]
         assert len(items) == 1
         assert items[0]["summary_zh"] == "更新后的中文摘要。"
 
@@ -262,11 +269,11 @@ def test_bookmarks_crud_and_passcode_protection(tmp_path: Path) -> None:
         )
         assert deleted.status_code == 200
         assert deleted.json() == {"deleted": True}
-        assert client.get("/api/bookmarks").json()["items"] == []
+        assert client.get("/api/bookmarks", headers=headers).json()["items"] == []
 
 
-def test_bookmarks_passwordless_mode_when_token_empty(tmp_path: Path) -> None:
-    db = tmp_path / "open-bookmarks.db"
+def test_bookmarks_disabled_when_token_empty(tmp_path: Path) -> None:
+    db = tmp_path / "disabled-bookmarks.db"
     payload = {
         "source": "hacker-news",
         "item_key": "98765",
@@ -278,14 +285,21 @@ def test_bookmarks_passwordless_mode_when_token_empty(tmp_path: Path) -> None:
         "board_date": "2026-09-14",
         "period": "daily",
     }
+    headers = {"X-Bookmark-Token": "previous"}
+    with TestClient(create_app(db, bookmark_token="previous")) as client:
+        assert client.post("/api/bookmarks", json=payload, headers=headers).status_code == 200
     with TestClient(create_app(db, bookmark_token="")) as client:
-        assert client.get("/api/bookmarks").json() == {"auth_required": False, "items": []}
-        assert client.post("/api/bookmarks/verify").json() == {"ok": True, "auth_required": False}
-        assert client.post("/api/bookmarks", json=payload).status_code == 200
-        assert len(client.get("/api/bookmarks").json()["items"]) == 1
-        assert client.delete(
-            "/api/bookmarks", params={"source": "hacker-news", "item_key": "98765"}
-        ).json() == {"deleted": True}
+        path = "/api/bookmarks"
+        assert client.get(path).status_code == 404
+        assert client.get(path, headers=headers).status_code == 404
+        assert client.post(f"{path}/verify", headers=headers).status_code == 404
+        assert client.post(path, json=payload, headers=headers).status_code == 404
+        params = {"source": "hacker-news", "item_key": "98765"}
+        assert client.delete(path, params=params, headers=headers).status_code == 404
+    with TestClient(create_app(db, bookmark_token="new")) as client:
+        assert client.get("/api/bookmarks", headers=headers).status_code == 401
+        saved = client.get("/api/bookmarks", headers={"X-Bookmark-Token": "new"})
+        assert saved.json()["items"][0]["item_key"] == "98765"
 
 
 def test_bookmark_field_validation_and_legacy_metadata(tmp_path: Path) -> None:
@@ -299,7 +313,10 @@ def test_bookmark_field_validation_and_legacy_metadata(tmp_path: Path) -> None:
         "period": "weekly",
         "meta": {"language": "Go", "rank": 2, "first_seen": "2026-09-10", "is_new": False},
     }
-    with TestClient(create_app(db, schedule_enabled=False, bookmark_token="")) as client:
+    headers = {"X-Bookmark-Token": "secret"}
+    with TestClient(
+        create_app(db, schedule_enabled=False, bookmark_token="secret"), headers=headers
+    ) as client:
         for invalid in [
             {"meta": {"language": {"name": "Go"}}},
             {"meta": {"language": "a" * 129}},
@@ -328,3 +345,35 @@ def test_bookmark_field_validation_and_legacy_metadata(tmp_path: Path) -> None:
         assert legacy["title"] == payload["title"]
         assert legacy["meta"] == {}
         assert legacy["board_date"] is None and legacy["period"] is None
+
+
+@pytest.mark.parametrize("path", ["/api/github", "/api/hacker-news"])
+def test_board_date_is_strict_iso(tmp_path: Path, path: str) -> None:
+    with TestClient(create_app(tmp_path / "dates.db", schedule_enabled=False)) as client:
+        for value in ("0", "20261212", "2026-12-12T00:00:00", "2026-02-29", ""):
+            assert client.get(path, params={"date": value}).status_code == 422
+        assert client.get(path, params={"date": "2024-02-29"}).status_code == 200
+
+
+def test_bookmark_repository_casing_including_legacy_rows(tmp_path: Path) -> None:
+    db = tmp_path / "case.db"
+    app = create_app(db, schedule_enabled=False, bookmark_token="secret")
+    path = "/api/bookmarks"
+    with TestClient(app, headers={"X-Bookmark-Token": "secret"}) as client:
+        with connect(db) as conn:
+            conn.executemany(
+                """INSERT INTO bookmarks(source,item_key,title,url,created_at)
+                   VALUES ('github',?,'example','https://github.com/Org/Repo',?)""",
+                [("org/Repo", "2026-01-01"), ("Org/Repo", "2026-02-01")],
+            )
+        payload = dict(
+            source="github", item_key="ORG/REPO", title="Updated", url="https://github.com/Org/Repo"
+        )
+        saved = client.post(path, json=payload)
+        assert saved.status_code == 200
+        assert saved.json()["item_key"] == "Org/Repo"
+        assert saved.json()["title"] == "Updated"
+        assert client.get(path).json()["items"] == [saved.json()]
+        params = {"source": "github", "item_key": "org/repo"}
+        assert client.delete(path, params=params).json()["deleted"]
+        assert not client.get(path).json()["items"]

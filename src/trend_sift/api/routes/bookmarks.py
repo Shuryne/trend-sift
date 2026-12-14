@@ -1,4 +1,4 @@
-"""Read shared bookmarks publicly and check the token for writes."""
+"""Read and update private bookmarks after checking the token."""
 
 from contextlib import closing
 from pathlib import Path
@@ -15,26 +15,23 @@ from ..schemas import BookmarkCreate, BookmarkItem, BookmarkList, ItemSource
 def bookmark_routes(
     database: Path, read_connection: ReadConnection, access: BookmarkAccess
 ) -> APIRouter:
-    router = APIRouter(prefix="/api/bookmarks")
-    protected = [Depends(access.require)]
+    router = APIRouter(prefix="/api/bookmarks", dependencies=[Depends(access.require)])
 
     @router.get("", response_model_exclude_unset=True)
     def list_bookmarks() -> BookmarkList:
         with closing(read_connection()) as conn:
-            return BookmarkList(
-                auth_required=bool(access.expected), items=bookmarks.list_items(conn)
-            )
+            return BookmarkList(auth_required=True, items=bookmarks.list_items(conn))
 
-    @router.post("/verify", dependencies=protected)
+    @router.post("/verify")
     def verify_bookmark_token() -> dict[str, bool]:
-        return {"ok": True, "auth_required": bool(access.expected)}
+        return {"ok": True, "auth_required": True}
 
-    @router.post("", dependencies=protected, response_model_exclude_unset=True)
+    @router.post("", response_model_exclude_unset=True)
     def save_bookmark(payload: BookmarkCreate) -> BookmarkItem:
         with connect(database) as conn:
             return bookmarks.save(conn, payload)
 
-    @router.delete("", dependencies=protected)
+    @router.delete("")
     def delete_bookmark(
         source: ItemSource, item_key: Annotated[str, Query(min_length=1)]
     ) -> dict[str, bool]:

@@ -87,7 +87,7 @@ def test_two_readers_share_counts_but_not_liked_state(archive: Path) -> None:
         ]
         assert two.put(LIKES, json={**REPO, "liked": False}).json()["count"] == 0
         assert "liked" not in one.get("/api/github").json()["items"][0]
-        assert one.get("/api/bookmarks").json() == {"auth_required": True, "items": []}
+        assert one.get("/api/bookmarks").status_code == 401
 
 
 def test_concurrent_retries_and_restart_preserve_one_like(archive: Path) -> None:

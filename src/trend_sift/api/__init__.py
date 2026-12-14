@@ -1,1 +1,1 @@
-"""HTTP interface for archived trends and shared bookmarks."""
+"""HTTP interface for archived trends and private bookmarks."""

@@ -138,7 +138,7 @@ interface ActionsProps {
   data: SharePayload;
   bookmarked: boolean;
   bookmarkBusy?: boolean;
-  onToggleBookmark: (payload: SharePayload) => void;
+  onToggleBookmark?: (payload: SharePayload) => void;
   onOpenShareCard: (payload: SharePayload) => void;
   onNotify: (message: string) => void;
 }
@@ -167,21 +167,23 @@ export function ItemActions({
   return (
     <div className="card-actions" role="group" aria-label="条目操作">
       <LikeButton source={data.source} itemKey={data.itemKey} />
-      <button
-        type="button"
-        className="card-action-btn"
-        aria-pressed={bookmarked}
-        disabled={bookmarkBusy}
-        aria-label={bookmarked ? "取消收藏" : "加入收藏"}
-        title={bookmarked ? "取消收藏" : "收藏"}
-        onClick={() => onToggleBookmark(data)}
-      >
-        <Bookmark
-          size={16}
-          fill={bookmarked ? "currentColor" : "none"}
-          aria-hidden="true"
-        />
-      </button>
+      {onToggleBookmark && (
+        <button
+          type="button"
+          className="card-action-btn"
+          aria-pressed={bookmarked}
+          disabled={bookmarkBusy}
+          aria-label={bookmarked ? "取消收藏" : "加入收藏"}
+          title={bookmarked ? "取消收藏" : "收藏"}
+          onClick={() => onToggleBookmark(data)}
+        >
+          <Bookmark
+            size={16}
+            fill={bookmarked ? "currentColor" : "none"}
+            aria-hidden="true"
+          />
+        </button>
+      )}
       <button
         type="button"
         className={`card-action-btn${copied ? " is-copied" : ""}`}

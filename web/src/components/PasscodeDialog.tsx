@@ -1,31 +1,29 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { KeyRound, Lock, X } from "lucide-react";
-import { verifyBookmarkToken } from "../lib/api";
 
 interface PasscodeDialogProps {
   open: boolean;
   hasSavedToken: boolean;
-  initialError?: string;
   onClose: () => void;
-  onVerified: (token: string) => void;
+  onUnlock: (token: string, signal: AbortSignal) => Promise<void>;
   onClearToken: () => void;
 }
 
 export default function PasscodeDialog({
   open,
   hasSavedToken,
-  initialError = "",
   onClose,
-  onVerified,
+  onUnlock,
   onClearToken,
 }: PasscodeDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const requestRef = useRef<AbortController | null>(null);
   const pressedOutsideRef = useRef(false);
   const titleId = useId();
 
   const [value, setValue] = useState("");
-  const [error, setError] = useState(initialError);
+  const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -33,13 +31,15 @@ export default function PasscodeDialog({
     if (!dialog) return;
     if (open && !dialog.open) {
       setValue("");
-      setError(initialError);
+      setError("");
       dialog.showModal();
       window.setTimeout(() => inputRef.current?.focus(), 0);
     } else if (!open && dialog.open) {
       dialog.close();
     }
-  }, [open, initialError]);
+  }, [open]);
+
+  useEffect(() => () => requestRef.current?.abort(), []);
 
   function isOutsideDialog(
     event: React.PointerEvent<HTMLDialogElement>,
@@ -56,24 +56,30 @@ export default function PasscodeDialog({
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    if (requestRef.current) return;
     const token = value.trim();
     if (!token) {
       setError("请输入收藏口令。");
       return;
     }
+    const request = new AbortController();
+    requestRef.current = request;
     setSubmitting(true);
     setError("");
     try {
-      await verifyBookmarkToken(token);
-      onVerified(token);
+      await onUnlock(token, request.signal);
     } catch (reason) {
+      if (request.signal.aborted) return;
       setError(
         reason instanceof Error
           ? reason.message
           : "口令验证失败，请稍后重试。",
       );
     } finally {
-      setSubmitting(false);
+      if (requestRef.current === request) {
+        requestRef.current = null;
+        setSubmitting(false);
+      }
     }
   }
 
@@ -84,7 +90,10 @@ export default function PasscodeDialog({
       aria-labelledby={titleId}
       {...({ closedby: "any" } as Record<string, string>)}
       onClose={() => {
-        if (dialogRef.current) dialogRef.current.returnValue = "";
+        requestRef.current?.abort();
+        requestRef.current = null;
+        setSubmitting(false);
+        setValue("");
         onClose();
       }}
       onPointerDown={(event) => {
@@ -119,8 +128,7 @@ export default function PasscodeDialog({
         </header>
 
         <p className="passcode-desc">
-          用于验证并同步收藏到服务端 SQLite 数据库（对应 <code>.env</code> 中的{" "}
-          <code>BOOKMARK_TOKEN</code>），验证通过后会记住在本浏览器。
+          验证后即可查看和管理收藏。此浏览器会记住口令。
         </p>
 
         <form className="passcode-form" onSubmit={(e) => void handleSubmit(e)}>
@@ -128,7 +136,8 @@ export default function PasscodeDialog({
             ref={inputRef}
             type="password"
             className="passcode-input"
-            placeholder="输入 BOOKMARK_TOKEN…"
+            aria-label="收藏口令"
+            placeholder="输入收藏口令…"
             autoComplete="current-password"
             value={value}
             onChange={(event) => {

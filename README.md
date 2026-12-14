@@ -60,7 +60,7 @@ HN 默认展示两天前的 UTC 内容。榜单与日报由服务端输出正文
 在「项目库」按仓库名、语言或简介查找项目，也可从榜单上的「查看历史」进入详情，回看排名走势、原榜单和已匹配的 HN 讨论。
 收录条件、讨论匹配和匿名点击统计见[项目库与上榜历史](docs/architecture.md#项目库与上榜历史)。
 
-**收藏夹全站共享，任何访客都能读取。** 设置 `BOOKMARK_TOKEN` 可限制新增和删除，留空时任何访客均可修改。
+设置 `BOOKMARK_TOKEN` 后，访问首页 `/#bookmarks` 解锁私密收藏。查看、新增和删除均需验证口令。留空时收藏功能关闭。详见[部署指南](docs/deployment.md#收藏与点赞)。
 部署公开站点前请设置 `TREND_SIFT_PUBLIC_URL`，参见[搜索与链接预览](docs/deployment.md#搜索与链接预览)。
 
 Docker Compose 默认仅绑定服务器本机 `127.0.0.1:8111`，本地打开 http://127.0.0.1:8111。
@@ -102,7 +102,7 @@ make dev  # 同时启动前后端，打开 http://127.0.0.1:8111；Ctrl+C 一起
 | `TREND_SIFT_LOG_DIR` | 否 | `logs` | 日志目录 |
 | `TREND_SIFT_BIND` | 否 | `127.0.0.1` | Compose 宿主监听地址 |
 | `TREND_SIFT_PORT` | 否 | `8111` | Compose 宿主端口 |
-| `BOOKMARK_TOKEN` | 否 | 空 | 共享收藏夹的写入口令，不限制读取 |
+| `BOOKMARK_TOKEN` | 否 | 空 | 私密收藏口令，留空时关闭收藏功能 |
 | `TREND_SIFT_PUBLIC_URL` | 否 | 请求来源 | 规范链接与站点地图使用的公开站点根地址 |
 | `GOOGLE_SITE_VERIFICATION` | 否 | 空 | Google Search Console 的 HTML 标记验证值 |
 | `SCHEDULE_ENABLED` | 否 | Compose 为 `true`，原生未配置为 `false` | 示例文件显式开启调度 |

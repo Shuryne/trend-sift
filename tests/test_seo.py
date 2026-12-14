@@ -200,3 +200,24 @@ def test_public_url_validation() -> None:
     for unsafe in ["ftp://example.org", "https://user:pw@example.org", ORIGIN + "/path"]:
         with pytest.raises((ValueError, ValidationError)):
             settings.validate_public_url(unsafe)
+
+
+def test_weekly_navigation_skips_days_with_only_other_periods(archive: tuple[Path, Path]) -> None:
+    db, _ = archive
+    with connect(db) as conn:
+        conn.executemany(
+            """INSERT INTO gh_snapshots(snapshot_date,period,rank,full_name,fetched_at)
+               VALUES (?,?,1,'demo/item','now')""",
+            [("2025-02-04", "daily"), ("2025-02-03", "monthly"), ("2025-01-22", "weekly")],
+        )
+    with TestClient(create_app(*archive, schedule_enabled=False)) as client:
+        doc = HTMLParser(client.get("/?period=weekly").text)
+        data = json.loads(element(doc, "#reading-data").text())
+        assert data["boards"]["weekly"]["date"] == "2025-02-01"
+        assert data["periodDates"]["weekly"] == ["2025-02-01", "2025-01-22"]
+        assert "2025-02-03" not in data["periodDates"]["daily"]
+        assert not doc.css("a[rel=next]")
+        prev = element(doc, "a[rel=prev]").attributes["href"]
+        assert prev == "/?period=weekly&date=2025-01-22"
+        assert client.get(prev).status_code == 200
+        assert client.get("/?period=weekly&date=2025-02-04").status_code == 404

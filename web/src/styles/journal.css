@@ -353,7 +353,7 @@
   color: var(--calendar-muted);
   font-weight: 400;
 }
-.calendar-day:enabled::after,
+.calendar-day.is-unread::after,
 .calendar-foot span::before {
   content: "";
   width: 4px;
@@ -361,7 +361,7 @@
   border-radius: 50%;
   background: var(--vermilion);
 }
-.calendar-day:enabled::after {
+.calendar-day.is-unread::after {
   position: absolute;
   left: 50%;
   bottom: 3px;

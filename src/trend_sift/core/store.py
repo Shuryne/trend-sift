@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS bookmarks (
     PRIMARY KEY (source, item_key)
 );
 CREATE INDEX IF NOT EXISTS idx_bookmarks_created_at ON bookmarks (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_source_key ON bookmarks (source, item_key COLLATE NOCASE);
 CREATE TABLE IF NOT EXISTS likes (
     source      TEXT NOT NULL,
     item_key    TEXT NOT NULL COLLATE NOCASE,

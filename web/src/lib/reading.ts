@@ -4,8 +4,7 @@ export type ReadingLocation = { date: string; period: Period };
 
 interface ReadingData extends ReadingLocation {
   boards: Record<string, Board | undefined>;
-  dates: string[];
-  dailyDates: string[];
+  periodDates: Record<Period, string[]>;
   published: string[];
   editions: Record<string, string>;
   heading: string;

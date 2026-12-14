@@ -30,13 +30,11 @@ def reader_for(database: Path) -> ReadConnection:
 class BookmarkAccess:
     token: str | None
 
-    @property
-    def expected(self) -> str:
-        return (settings.bookmark_token if self.token is None else self.token).strip()
-
     def require(self, x_bookmark_token: Annotated[str | None, Header()] = None) -> None:
-        expected = self.expected
-        if expected and (
-            not x_bookmark_token or not hmac.compare_digest(x_bookmark_token.strip(), expected)
+        expected = (settings.bookmark_token if self.token is None else self.token).strip()
+        if not expected:
+            raise HTTPException(404, "收藏夹未启用")
+        if not x_bookmark_token or not hmac.compare_digest(
+            x_bookmark_token.strip().encode(), expected.encode()
         ):
             raise HTTPException(401, "收藏口令不正确或未填写")

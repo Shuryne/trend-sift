@@ -2,7 +2,7 @@
 // playwright-cli open about:blank
 // playwright-cli run-code --filename tests/boards.playwright.js
 async (page) => {
-  const dates = ["2026-12-12", "2026-12-11"];
+  const dates = ["2026-12-12", "2026-12-11", "2026-12-10"];
   const errors = [];
   page.setDefaultTimeout(4000);
   page.on("pageerror", (error) => errors.push(error.message));
@@ -15,11 +15,14 @@ async (page) => {
       const items = route.request().postDataJSON().items;
       return route.fulfill({ json: items.map((item) => ({ ...item, count: 0, liked: false })) });
     }
-    if (pathname === "/api/bookmarks") {
-      return route.fulfill({ json: { auth_required: false, items: [] } });
-    }
     const date = searchParams.get("date") || dates[0];
     const period = searchParams.get("period");
+    if (pathname === "/api/github" && period === "monthly") {
+      const month = "2026-12-09";
+      const requested = searchParams.get("date") || month;
+      const items = requested === month ? [{ rank: 1, full_name: "demo/monthly" }] : [];
+      return route.fulfill({ json: { date: requested, dates: [month], items } });
+    }
     if (pathname === "/api/github") {
       const repo = { rank: 1, full_name: "demo/" + period, stars: 10, language: "Go" };
       return route.fulfill({ json: { date, dates, items: [repo] } });
@@ -36,10 +39,36 @@ async (page) => {
 
   const button = (name) => page.getByRole("button", { name, exact: true });
   const link = (name) => page.getByRole("link", { name, exact: true });
+  const archive = page.locator(".calendar-grid");
+  const day = (date, unread = false) => archive.getByRole("button", {
+    name: date + (unread ? "，未读" : ""),
+    exact: true,
+  });
+  async function checkRead(date) {
+    await day(date).waitFor();
+    if (await day(date).evaluate((node) => getComputedStyle(node, "::after").content) !== "none") {
+      throw Error("Read issue still has a dot: " + date);
+    }
+  }
   await page.goto("http://127.0.0.1:48135/");
+  await link("First " + dates[0]).waitFor();
+  await checkRead(dates[0]);
+  const unread = day(dates[2], true);
+  if (await unread.evaluate((node) => getComputedStyle(node, "::after").content) === "none") {
+    throw Error("Unread issue is missing its dot");
+  }
+  await unread.click();
+  await link("First " + dates[2]).waitFor();
+  await checkRead(dates[2]);
+  await page.reload();
+  await checkRead(dates[0]);
+  await checkRead(dates[2]);
+  await day(dates[1], true).waitFor();
+  await button("最近一期").click();
   await link("First " + dates[0]).waitFor();
   await link("上一期").first().click();
   await link("First " + dates[1]).waitFor();
+  await checkRead(dates[1]);
   await page.goBack();
   await link("First " + dates[0]).waitFor();
   await page.goForward();
@@ -52,12 +81,14 @@ async (page) => {
     throw Error("Period switch lost the edition");
   }
 
-  const search = page.getByLabel("搜索榜单与收藏");
+  const search = page.getByLabel("搜索榜单");
   await search.fill("demo");
   await link("First " + dates[1]).waitFor({ state: "hidden" });
   await link("demo/weekly").waitFor();
   await search.fill("");
   await page.getByLabel("排序方式").selectOption("popular");
+  if (await page.evaluate(() => performance.getEntriesByType("resource")
+    .some(({ name }) => name.includes("ShareCardModal-")))) throw Error("Eager share modal");
   await button("分享卡片").first().click();
   const dialog = page.getByRole("dialog");
   const checkShare = (name) => dialog.getByRole("link", { name, exact: true }).waitFor();
@@ -70,6 +101,13 @@ async (page) => {
   await checkShare("demo/weekly");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await button("月榜").click();
+  await link("demo/monthly").waitFor();
+  if (new URL(page.url()).searchParams.has("date")) throw Error("Kept unavailable monthly date");
+  if (await link("上一期").count() || await link("下一期").count()) throw Error("Invalid monthly links");
+  await page.reload();
+  await link("demo/monthly").waitFor();
   if (errors.length) throw Error(errors.join("\n"));
   return { edition: dates[1], period: "weekly", sharedItems: 3 };
 }

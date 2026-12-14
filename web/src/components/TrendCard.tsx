@@ -14,7 +14,7 @@ interface TrendCardProps {
   boardDate: string | null;
   bookmarked: boolean;
   bookmarkBusy?: boolean;
-  onToggleBookmark: (payload: SharePayload) => void;
+  onToggleBookmark?: (payload: SharePayload) => void;
   onOpenShareCard: (payload: SharePayload) => void;
   onNotify: (message: string) => void;
 }

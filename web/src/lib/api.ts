@@ -62,11 +62,6 @@ export interface BookmarkRecord {
   created_at: string;
 }
 
-export interface BookmarkListResponse {
-  auth_required: boolean;
-  items: BookmarkRecord[];
-}
-
 export interface SharePayload {
   source: Source;
   itemKey: string;
@@ -101,7 +96,7 @@ export function safeUrl(value: string | null, fallback: string): string {
 }
 
 export function bookmarkKey(source: Source, itemKey: string): string {
-  return `${source}:${itemKey}`;
+  return `${source}:${source === "github" ? itemKey.toLowerCase() : itemKey}`;
 }
 
 export function itemToSharePayload(
@@ -187,23 +182,25 @@ export async function fetchBoard(
 }
 
 export async function fetchBookmarks(
+  token: string,
   signal?: AbortSignal,
-): Promise<BookmarkListResponse> {
-  const response = await fetch("/api/bookmarks", { signal });
+): Promise<BookmarkRecord[]> {
+  const response = await fetch("/api/bookmarks", {
+    headers: { "X-Bookmark-Token": token },
+    signal,
+  });
+  checkBookmarkAccess(response);
   if (!response.ok) throw new Error("暂时无法读取收藏夹。");
-  return response.json();
+  const data: { items: BookmarkRecord[] } = await response.json();
+  return data.items;
 }
 
-export async function verifyBookmarkToken(token: string): Promise<void> {
-  const response = await fetch("/api/bookmarks/verify", {
-    method: "POST",
-    headers: token ? { "X-Bookmark-Token": token } : {},
-  });
+function checkBookmarkAccess(response: Response) {
   if (response.status === 401) {
-    throw new BookmarkAuthError("口令不正确，请检查 .env 中的 BOOKMARK_TOKEN。");
+    throw new BookmarkAuthError("口令不正确，请重新输入。");
   }
-  if (!response.ok) {
-    throw new Error("验证口令失败，请稍后重试。");
+  if (response.status === 404) {
+    throw new BookmarkAuthError("收藏夹未启用。");
   }
 }
 
@@ -215,7 +212,7 @@ export async function saveBookmark(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { "X-Bookmark-Token": token } : {}),
+      "X-Bookmark-Token": token,
     },
     body: JSON.stringify({
       source: payload.source,
@@ -230,9 +227,7 @@ export async function saveBookmark(
       period: payload.period,
     }),
   });
-  if (response.status === 401) {
-    throw new BookmarkAuthError();
-  }
+  checkBookmarkAccess(response);
   if (!response.ok) {
     throw new Error("收藏保存失败，请稍后重试。");
   }
@@ -247,11 +242,9 @@ export async function deleteBookmark(
   const params = new URLSearchParams({ source, item_key: itemKey });
   const response = await fetch(`/api/bookmarks?${params}`, {
     method: "DELETE",
-    headers: token ? { "X-Bookmark-Token": token } : {},
+    headers: { "X-Bookmark-Token": token },
   });
-  if (response.status === 401) {
-    throw new BookmarkAuthError();
-  }
+  checkBookmarkAccess(response);
   if (!response.ok) {
     throw new Error("取消收藏失败，请稍后重试。");
   }

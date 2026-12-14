@@ -24,7 +24,7 @@
 - GitHub 默认使用上海当天。Trending 只提供当前榜单，`--github-date` 和 GitHub 抓取时的 `--date` 指定写入日期。修复历史数据请用 `github reparse`，直接重抓会用当前榜单覆盖指定日期。
 - HN 按 UTC 内容日采集，默认延迟两天，给帖子留出积累分数的时间。先按 `HN_MIN_POINTS` 过滤，再取前 `HN_TOP_N` 条。`--hn-date` 或 HN 子命令的 `--date` 指定内容日。
 - [期号映射](../src/trend_sift/core/editions.py) 在 Web 启动时补齐历史数据，新快照入库时登记。HN 期号按内容日加当时的 `HN_LAG_DAYS` 写入 `hn_editions`。之后调整延迟不会重排已登记的期号。若新内容日与旧期号冲突，抓取会报错并保留原始响应。调整延迟后可用 `hacker-news reparse` 重放。
-- 日报取 GitHub 日榜日期与 HN 期号的并集。首次有数据时，`archive_window.first_edition` 固定最近至多 30 期中最早的日期。新日报持续追加，旧链接保留。更早的归档仍可阅读。
+- 日报取 GitHub 日榜日期与 HN 期号的并集。周榜和月榜仅列出对应周期有快照的日期。切换周期时若所选日期缺榜，跳到该周期最新一期。首次有数据时，`archive_window.first_edition` 固定最近至多 30 期中最早的日期。新日报持续追加，旧链接保留。更早的归档仍可阅读。
 
 ## 网页与接口
 
@@ -35,8 +35,8 @@
 | `GET /api/health` | 检查归档数据库可读性 |
 | `GET /api/github?period=daily&date=YYYY-MM-DD` | 周期支持 `daily`、`weekly`、`monthly` |
 | `GET /api/hacker-news?date=YYYY-MM-DD` | 默认按内容日查询，加 `date_basis=edition` 按期号查询，`content_date` 为 UTC 内容日 |
-| `GET /api/bookmarks` | 返回共享收藏列表和是否需要写入口令 |
-| `POST /api/bookmarks/verify` | 校验 `X-Bookmark-Token`。启用口令后，新增和删除也要携带此请求头 |
+| `GET /api/bookmarks` | 返回私密收藏列表 |
+| `POST /api/bookmarks/verify` | 验证收藏口令 |
 | `POST /api/bookmarks`、`DELETE /api/bookmarks` | 保存收藏，或按 `source` 与 `item_key` 删除 |
 | `POST /api/likes/query` | 每次传入 1～100 个条目，返回已归档条目的计数和当前游客的点赞状态 |
 | `PUT /api/likes/visitor`、`PUT /api/likes` | 创建或沿用游客 Cookie，再按 `source`、`item_key`、`liked` 设置目标状态 |
@@ -44,7 +44,7 @@
 
 榜单接口省略日期时取该来源和周期的最新数据。返回 `date`、倒序 `dates`、`updated_at` 和 `items`。合法日期无快照时列表为空，非法日期或周期返回 422。GitHub 的 `is_new`、`first_seen` 和 `days_on_board` 只使用截至所选日期的记录，跨周期按天去重。`previous_rank` 取同周期上一份可用榜单的排名。
 
-`bookmarks` 是全站共享列表。`likes` 按来源、条目标识、匿名访客 ID 去重，跨日期与榜单共享赞数。点赞写入在同一事务中检查条目和当前状态，重复设置相同状态不增加计数。无有效身份、条目不存在、请求过频分别返回 401、404、429。部署时参见[收藏与点赞](deployment.md#收藏与点赞)。
+GitHub 收藏按仓库名忽略大小写去重，保留展示名称。所有收藏接口都要求有效的 `X-Bookmark-Token`。缺少或口令错误时返回 401，服务端未配置口令时返回 404。`likes` 按来源、条目标识、匿名访客 ID 去重，跨日期与榜单共享赞数。点赞写入在同一事务中检查条目和当前状态，重复设置相同状态不增加计数。无有效身份、条目不存在、请求过频分别返回 401、404、429。部署时参见[收藏与点赞](deployment.md#收藏与点赞)。
 
 ## 项目库与上榜历史
 

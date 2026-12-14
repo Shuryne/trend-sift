@@ -222,27 +222,32 @@ def build_page(request: Request, conn: sqlite3.Connection) -> Page | RedirectRes
     if value not in LABELS:
         raise HTTPException(404)
     period = "weekly" if value == "weekly" else "monthly" if value == "monthly" else "daily"
-    all_days = sorted(
-        set(days).union(
-            r[0] for r in conn.execute("SELECT DISTINCT snapshot_date FROM gh_snapshots")
-        ),
-        reverse=True,
-    )
+    period_dates = {"daily": days}
+    for key in ("weekly", "monthly"):
+        period_dates[key] = [
+            row[0]
+            for row in conn.execute(
+                "SELECT DISTINCT snapshot_date FROM gh_snapshots WHERE period=? "
+                "ORDER BY snapshot_date DESC",
+                (key,),
+            )
+        ]
+    pagination = period_dates[period]
     if day:
         try:
             valid = date.fromisoformat(day).isoformat() == day
         except ValueError:
             valid = False
-        if not valid or day not in all_days or (archive and day not in days):
+        if not valid or day not in pagination or (archive and day not in days):
             raise HTTPException(404)
     if archive and period != "daily":
         return RedirectResponse(dashboard_path(day, period, published), status_code=301)
     if not archive and day in published and period == "daily":
         return RedirectResponse(f"/archive/{day}", status_code=301)
 
-    current = day or next(iter(days if period == "daily" else all_days), None)
+    current = day or next(iter(pagination), None)
     gh = github_board(conn, period, current)
-    hn = hn_board(conn, current, editions)
+    hn = hn_board(conn, current, editions if current else {})
     if day and not (gh.items or hn.items):
         raise HTTPException(404)
 
@@ -265,7 +270,6 @@ def build_page(request: Request, conn: sqlite3.Connection) -> Page | RedirectRes
         hn,
     )
     if current:
-        pagination = days if period == "daily" else all_days
         older = next((d for d in pagination if d < current), None)
         newer = next((d for d in reversed(pagination) if d > current), None)
         if older:
@@ -279,8 +283,7 @@ def build_page(request: Request, conn: sqlite3.Connection) -> Page | RedirectRes
         "heading": heading,
         "boards": {"hn": hn.model_dump(), period: gh.model_dump()},
         "published": published,
-        "dates": all_days,
-        "dailyDates": days,
+        "periodDates": period_dates,
         "editions": {content: issue for issue, content in editions.items()},
         "origin": origin(request),
     }

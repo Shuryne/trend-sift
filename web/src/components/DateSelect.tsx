@@ -48,6 +48,7 @@ type Props = {
   value: string;
   dates: string[];
   currentDate: string;
+  isRead: (date: string) => boolean;
   onChange: (value: string) => void;
 };
 
@@ -55,6 +56,7 @@ export default function DateSelect({
   value,
   dates,
   currentDate,
+  isRead,
   onChange,
 }: Props) {
   const today = new Date().toISOString().slice(0, 10);
@@ -229,12 +231,13 @@ export default function DateSelect({
               if (num < 1 || num > daysInMonth) return <span key={index} />;
               const day = `${month}-${String(num).padStart(2, "0")}`;
               const disabled = !available.has(day);
+              const unread = !disabled && !isRead(day);
               return (
                 <button
                   key={day}
-                  className="calendar-day"
+                  className={`calendar-day${unread ? " is-unread" : ""}`}
                   disabled={disabled}
-                  aria-label={day + (disabled ? "，无归档" : "")}
+                  aria-label={day + (disabled ? "，无归档" : unread ? "，未读" : "")}
                   aria-pressed={day === currentDate}
                   aria-current={day === today ? "date" : undefined}
                   onClick={() => choose(day)}
@@ -246,7 +249,7 @@ export default function DateSelect({
           )}
         </div>
         <div className="calendar-foot">
-          <span>有归档的日期</span>
+          <span>未读归档</span>
           <button
             className="calendar-latest"
             disabled={!dates.length || (!value && month === activeMonth)}

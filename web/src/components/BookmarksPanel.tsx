@@ -28,8 +28,6 @@ interface BookmarksPanelProps {
   loading: boolean;
   error: string;
   search: string;
-  authRequired: boolean;
-  hasSavedToken: boolean;
   busyKeys: Set<string>;
   onToggleBookmark: (payload: SharePayload) => void;
   onOpenShareCard: (payload: SharePayload) => void;
@@ -45,8 +43,6 @@ export default function BookmarksPanel({
   loading,
   error,
   search,
-  authRequired,
-  hasSavedToken,
   busyKeys,
   onToggleBookmark,
   onOpenShareCard,
@@ -117,28 +113,19 @@ export default function BookmarksPanel({
                 </button>
               </>
             )}
-            {authRequired && (
-              <button
-                type="button"
-                className={`bookmarks-tool-btn ${hasSavedToken ? "is-unlocked" : ""}`}
-                onClick={onOpenPasscode}
-                title={
-                  hasSavedToken
-                    ? "管理已保存的收藏口令"
-                    : "输入收藏口令以解锁同步"
-                }
-              >
-                <KeyRound size={13} aria-hidden="true" />
-                {hasSavedToken ? "已解锁" : "口令"}
-              </button>
-            )}
+            <button
+              type="button"
+              className="bookmarks-tool-btn is-unlocked"
+              onClick={onOpenPasscode}
+              title="管理已保存的收藏口令"
+            >
+              <KeyRound size={13} aria-hidden="true" />
+              口令
+            </button>
           </div>
         </div>
         <div className="board-subtitle">
-          <span>
-            保存在服务端 SQLite 数据库 · 跨设备同步
-            {authRequired ? " · 已启用口令保护" : ""}
-          </span>
+          <span>私密收藏 · 跨设备同步</span>
         </div>
       </header>
 

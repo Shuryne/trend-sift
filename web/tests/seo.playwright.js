@@ -92,7 +92,7 @@ async (page) => {
         const box = button.getBoundingClientRect();
         return box.y + box.height / 2;
       });
-      return centers.length === 4 && Math.max(...centers) - Math.min(...centers) < 1;
+      return centers.length === 3 && Math.max(...centers) - Math.min(...centers) < 1;
     });
     check(linedUp, "Item actions should share a row at " + width);
   }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import {
   bookmarkToSharePayload,
   itemToSharePayload,
@@ -7,7 +7,7 @@ import {
 } from "../lib/api";
 import type { VisibleBoard } from "./useBoards";
 
-type Selection = { items: SharePayload[]; index: number };
+type Selection = { items: SharePayload[]; index: number; fromBookmarks: boolean };
 
 export function useShareCard(
   boards: VisibleBoard[],
@@ -27,8 +27,13 @@ export function useShareCard(
     const index = items.findIndex(
       (item) => item.source === target.source && item.itemKey === target.itemKey,
     );
-    setSharing(index < 0 ? { items: [target], index: 0 } : { items, index });
+    setSharing({
+      items: index < 0 ? [target] : items,
+      index: Math.max(index, 0),
+      fromBookmarks: bookmarks !== null,
+    });
   }
 
-  return { sharing, openShareCard, closeShareCard: () => setSharing(null) };
+  const closeShareCard = useCallback(() => setSharing(null), []);
+  return { sharing, openShareCard, closeShareCard };
 }

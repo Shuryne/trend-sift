@@ -9,18 +9,28 @@ export function likeKey(source: Source, itemKey: string) {
 
 const endpoint = "/api/likes";
 const batchSize = 100;
+const maxConcurrent = 3;
 
 export async function fetchLikes(items: LikeTarget[], signal: AbortSignal): Promise<LikeState[]> {
-  const result: LikeState[] = [];
-  for (let i = 0; i < items.length; i += batchSize) {
+  async function query(batch: LikeTarget[]): Promise<LikeState[]> {
     const response = await fetch(`${endpoint}/query`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items: items.slice(i, i + batchSize) }),
+      body: JSON.stringify({ items: batch }),
       signal,
     });
     if (!response.ok) throw new Error("暂时无法读取点赞。");
-    result.push(...await response.json());
+    return response.json();
+  }
+
+  const result: LikeState[] = [];
+  for (let i = 0; i < items.length; i += batchSize * maxConcurrent) {
+    signal.throwIfAborted();
+    const requests = [];
+    for (let j = i; j < items.length && j < i + batchSize * maxConcurrent; j += batchSize) {
+      requests.push(query(items.slice(j, j + batchSize)));
+    }
+    for (const states of await Promise.all(requests)) result.push(...states);
   }
   return result;
 }

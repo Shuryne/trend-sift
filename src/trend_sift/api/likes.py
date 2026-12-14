@@ -11,7 +11,7 @@ from .schemas import LikeState, LikeTarget, LikeUpdate
 def states(
     conn: sqlite3.Connection, items: Sequence[LikeTarget], visitor_id: str | None
 ) -> list[LikeState]:
-    """Only archived items are eligible, including when viewed in shared bookmarks."""
+    """Only archived items are eligible, including when viewed in bookmarks."""
     keys = dict.fromkeys((item.source, item.item_key) for item in items)
     values = ", ".join("(?, ?)" for _ in keys)
     rows = conn.execute(

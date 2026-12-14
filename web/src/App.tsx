@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   ArrowDownWideNarrow,
   Bookmark,
@@ -22,14 +22,16 @@ import JournalBoards, {
   type ReaderTab,
 } from "./components/JournalBoards";
 import PasscodeDialog from "./components/PasscodeDialog";
-import ShareCardModal from "./components/ShareCardModal";
 import { useArchiveNavigation } from "./hooks/useArchiveNavigation";
 import { useBoards } from "./hooks/useBoards";
 import { useBookmarks } from "./hooks/useBookmarks";
 import { LikesContext, useBoardLikes } from "./hooks/useLikes";
+import { useReadIssues } from "./hooks/useReadIssues";
 import { useReadingTitle } from "./hooks/useReadingTitle";
 import { useShareCard } from "./hooks/useShareCard";
 import { useToast } from "./hooks/useToast";
+
+const ShareCardModal = lazy(() => import("./components/ShareCardModal"));
 
 const LAYOUT_STORAGE_KEY = "trend-sift:layout";
 function prefersSplit() {
@@ -52,16 +54,19 @@ export default function App() {
       return "github";
     return "featured";
   });
-  const [showSaved, setShowSaved] = useState(false);
+  const [savedSelected, setShowSaved] = useState(false);
   const [narrow, setNarrow] = useState(
     () => matchMedia("(max-width: 760px)").matches,
   );
   const searchRef = useRef<HTMLInputElement>(null);
   const { toast, showToast } = useToast();
   const bookmarks = useBookmarks(search, retry, showToast);
+  const { unlocked, loading: loadingBookmarks, openPasscode } = bookmarks;
+  const showSaved = savedSelected && unlocked;
   const {
     boards,
     availableDates,
+    locationForPeriod,
     currentDate,
     previousDate,
     nextDate,
@@ -76,6 +81,11 @@ export default function App() {
 
   const split = layoutSplit && !narrow && !showSaved;
   const featured = !split && active === "featured";
+  const issueIsVisible = !showSaved && boards.some(({ panel, board, items }) =>
+    panel.period === dates.period && board?.date === currentDate && items.length > 0 &&
+    (split || featured || panel.source === active),
+  );
+  const readIssues = useReadIssues(issueIsVisible ? `${dates.period}:${currentDate}` : null);
   const shareBoards = featured
     ? boards.map((board) => ({
         ...board,
@@ -87,6 +97,22 @@ export default function App() {
     !split && !featured,
     showSaved ? bookmarks.items : null,
   );
+  useEffect(() => {
+    if (!unlocked && sharing?.fromBookmarks) closeShareCard();
+  }, [unlocked, sharing, closeShareCard]);
+
+  useEffect(() => {
+    function openBookmarkLink() {
+      if (location.hash !== "#bookmarks" || loadingBookmarks) return;
+      history.replaceState(history.state, "", location.pathname + location.search);
+      setShowSaved(true);
+      if (!unlocked) openPasscode();
+    }
+    openBookmarkLink();
+    window.addEventListener("hashchange", openBookmarkLink);
+    return () => window.removeEventListener("hashchange", openBookmarkLink);
+  }, [unlocked, loadingBookmarks, openPasscode]);
+
   const refresh = () => setRetry((value) => value + 1);
   const clear = () => setSearch("");
   const pagination = {
@@ -168,7 +194,7 @@ export default function App() {
               <Search size={17} aria-hidden="true" />
               <input
                 ref={searchRef}
-                aria-label="搜索榜单与收藏"
+                aria-label={showSaved ? "搜索收藏" : "搜索榜单"}
                 placeholder={showSaved ? "搜索收藏" : "在本期搜索"}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -187,23 +213,25 @@ export default function App() {
                 <kbd aria-hidden="true">/</kbd>
               )}
             </div>
-            <button
-              className="saved-toggle"
-              aria-label="收藏"
-              aria-pressed={showSaved}
-              title={showSaved ? "返回榜单" : "查看收藏"}
-              onClick={() => setShowSaved(!showSaved)}
-            >
-              <Bookmark
-                size={17}
-                fill={showSaved ? "currentColor" : "none"}
-                aria-hidden="true"
-              />
-              收藏
-              <span className="count">
-                {bookmarks.loading ? "…" : bookmarks.totalCount}
-              </span>
-            </button>
+            {unlocked && (
+              <button
+                className="saved-toggle"
+                aria-label="收藏"
+                aria-pressed={showSaved}
+                title={showSaved ? "返回榜单" : "查看收藏"}
+                onClick={() => setShowSaved(!showSaved)}
+              >
+                <Bookmark
+                  size={17}
+                  fill={showSaved ? "currentColor" : "none"}
+                  aria-hidden="true"
+                />
+                收藏
+                <span className="count">
+                  {bookmarks.loading ? "…" : bookmarks.totalCount}
+                </span>
+              </button>
+            )}
           </div>
         </header>
         <main id="main">
@@ -212,6 +240,7 @@ export default function App() {
               value={dates.date}
               dates={availableDates}
               currentDate={currentDate}
+              isRead={(date) => readIssues.has(`${dates.period}:${date}`)}
               onChange={(date) => {
                 setShowSaved(false);
                 navigate({ ...dates, date });
@@ -280,8 +309,6 @@ export default function App() {
                   loading={bookmarks.loading}
                   error={bookmarks.error}
                   search={search}
-                  authRequired={bookmarks.authRequired}
-                  hasSavedToken={bookmarks.hasSavedToken}
                   busyKeys={bookmarks.busyKeys}
                   onToggleBookmark={bookmarks.toggle}
                   onOpenShareCard={openShareCard}
@@ -300,7 +327,7 @@ export default function App() {
                     selectSource(source);
                     window.scrollTo(0, 0);
                   }}
-                  onPeriod={(period) => navigate({ ...dates, period })}
+                  onPeriod={(period) => navigate(locationForPeriod(period))}
                   onShare={openShareCard}
                   onNotify={showToast}
                   onRetry={refresh}
@@ -331,12 +358,14 @@ export default function App() {
             </a>
           </footer>
         </main>
-        {sharing && (
-          <ShareCardModal
-            items={sharing.items}
-            initialIndex={sharing.index}
-            onClose={closeShareCard}
-          />
+        {sharing && (!sharing.fromBookmarks || unlocked) && (
+          <Suspense fallback={<div className="toast-banner" role="status">正在加载分享卡片…</div>}>
+            <ShareCardModal
+              items={sharing.items}
+              initialIndex={sharing.index}
+              onClose={closeShareCard}
+            />
+          </Suspense>
         )}
         <PasscodeDialog {...bookmarks.passcode} />
         {toast && (

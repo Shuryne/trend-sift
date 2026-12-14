@@ -144,7 +144,7 @@ export default function JournalBoards({
               featured={featured}
               bookmarked={bookmarks.savedKeys.has(key)}
               bookmarkBusy={bookmarks.busyKeys.has(key)}
-              onToggleBookmark={bookmarks.toggle}
+              onToggleBookmark={bookmarks.unlocked ? bookmarks.toggle : undefined}
               onOpenShareCard={onShare}
               onNotify={onNotify}
             />

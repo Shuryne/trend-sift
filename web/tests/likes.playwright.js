@@ -66,6 +66,7 @@ async (page) => {
   const idle = (pressed) => page.locator(
     `.like-btn:visible[aria-busy=false][aria-pressed="${pressed}"]`,
   ).first();
+  await page.addInitScript(() => localStorage.setItem("trend-sift:bookmark-token", "test"));
   await page.goto("http://127.0.0.1:48139/", { waitUntil: "networkidle" });
   check(visitors === 0 && reads === 1, "Expected one anonymous batch");
   check(await page.locator("#hacker-news .like-btn").textContent() === "1,234", "Shared HN count");

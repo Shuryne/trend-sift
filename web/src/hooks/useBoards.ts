@@ -58,13 +58,31 @@ async function requestBoard(panel: Panel, date: string, signal: AbortSignal): Pr
   }
 }
 
-function useBoardRequests(date: string, retry: number) {
+function issueDates(states: PanelState[], period: Period) {
+  const days = states.flatMap(({ board }, index) =>
+    panels[index].period === period ? board?.dates ?? [] : [],
+  );
+  return [...new Set(days)].sort().reverse();
+}
+
+function boardsDay(states: PanelState[], period: Period) {
+  return states[panels.findIndex((panel) => panel.key === period)].board?.date;
+}
+
+function useBoardRequests({ date, period }: ReadingLocation, retry: number) {
+  // Period switches on the same day can reuse all prefetched boards.
+  const day = date || (!retry && reading?.periodDates[period][0]) || "";
+  const latestPeriod = day ? null : period;
   const [states, setStates] = useState<PanelState[]>(initialStates);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const seed = retry === 0 && reading?.date === date ? reading : null;
+    const initialDay = reading?.date || reading?.boards[reading.period]?.date || "";
+    const seed =
+      !retry && initialDay === day && (day || reading?.period === latestPeriod)
+        ? reading
+        : null;
     setStates(initialStates(Boolean(seed)));
 
     async function load(panel: Panel, index: number, day: string) {
@@ -74,9 +92,8 @@ function useBoardRequests(date: string, retry: number) {
       }
     }
 
-    if (seed || date) {
+    if (seed || day) {
       // The edition is known. Render each response as soon as it arrives.
-      const day = date || seed?.boards.hn?.date || seed?.boards[seed.period]?.date || "";
       panels.forEach((panel, index) => {
         if (!seed?.boards[panel.key]) void load(panel, index, day);
       });
@@ -84,8 +101,11 @@ function useBoardRequests(date: string, retry: number) {
       // Without server data, align the latest issue across sources before displaying it.
       void Promise.all(panels.map((panel) => requestBoard(panel, "", signal))).then((results) => {
         if (signal.aborted) return;
-        const latest = results.flatMap(({ board }) => board?.dates ?? []).sort().at(-1);
+        const latest = issueDates(results, latestPeriod ?? "daily")[0];
         setStates(results.map((result, index) => {
+          if (!latest && latestPeriod !== "daily" && panels[index].key === "hn") {
+            return { ...result, board: null };
+          }
           if (!latest || !result.board || result.board.date === latest) return result;
           void load(panels[index], index, latest);
           return { board: null, error: "", loading: true };
@@ -93,23 +113,27 @@ function useBoardRequests(date: string, retry: number) {
       });
     }
     return () => controller.abort();
-  }, [date, retry]);
+  }, [day, latestPeriod, retry]);
 
   return states;
 }
 
 export function useBoards(dates: ReadingLocation, retry: number, search: string, sort: string) {
-  const states = useBoardRequests(dates.date, retry);
-  const availableDates = useMemo(() => {
-    const days = states.flatMap(({ board }) => board?.dates ?? []);
-    return [...new Set([...(reading?.dates ?? []), ...days])].sort().reverse();
-  }, [states]);
-  const currentDate =
-    dates.date || states.map(({ board }) => board?.date ?? "").sort().at(-1) || "";
-  const pageDates =
-    dates.period === "daily" && reading && !retry ? reading.dailyDates : availableDates;
-  const previousDate = pageDates.find((date) => date < currentDate) || "";
-  const nextDate = [...pageDates].reverse().find((date) => date > currentDate) || "";
+  const states = useBoardRequests(dates, retry);
+  function datesFor(period: Period) {
+    const pending = states.some((state, index) => panels[index].period === period && !state.board);
+    if (pending && reading && !retry) return reading.periodDates[period];
+    return issueDates(states, period);
+  }
+  const availableDates = datesFor(dates.period);
+  const currentDate = dates.date || boardsDay(states, dates.period) || availableDates[0] || "";
+  const previousDate = availableDates.find((date) => date < currentDate) || "";
+  const nextDate = [...availableDates].reverse().find((date) => date > currentDate) || "";
+
+  function locationForPeriod(period: Period): ReadingLocation {
+    const days = datesFor(period);
+    return { period, date: dates.date && days.includes(dates.date) ? dates.date : "" };
+  }
 
   const boards = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
@@ -131,6 +155,7 @@ export function useBoards(dates: ReadingLocation, retry: number, search: string,
   return {
     boards,
     availableDates,
+    locationForPeriod,
     currentDate,
     previousDate,
     nextDate,
