@@ -1,0 +1,132 @@
+/* Shared by React and server-rendered readers. */
+:root {
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  --font-editorial: Georgia, "Times New Roman", "Songti SC", STSong, serif;
+  --page-bg: #f3f1ea;
+  --surface: #fffef9;
+  --subtle: #e8eae0;
+  --card-hover: #fafaf2;
+  --text: #1c3d37;
+  --summary-text: #3e5a54;
+  --muted: #676d62;
+  --border: #dcded4;
+  --accent: #14554b;
+  --vermilion: #b74627;
+  --rank-text: var(--vermilion);
+  --brand: #d97757;
+  --brand-ink: var(--text);
+  --link: var(--accent);
+  --link-hover: #0d433a;
+  --growth: #18734f;
+  --hn-mark: #ef6729;
+  --hn-heading: #8c522b;
+  --hn-surface: #faf3eb;
+  --github-surface: #eff5f1;
+  --calendar-muted: #84877f;
+  --calendar-on-accent: #ffc9a3;
+  --search-bg: #fffef980;
+  --reader-width: 1130px;
+  --reader-wide: 1520px;
+  --reader-inset: 38px;
+  --reader-gap: 48px;
+  --calendar-width: 280px;
+  --sheet-inset: clamp(20px, 3vw, 40px);
+  --sheet-edge: 0 4px 0 -1px var(--surface), 0 4px 0 #ddded2;
+  --rule: 1px dashed var(--border);
+  --text-day: 4.6875rem;
+  --text-section: 1.3125rem;
+  --text-rank: 1.125rem;
+  --text-summary: 0.9375rem;
+  --summary-leading: 1.78;
+  --item-inset: 17px;
+  --item-gap: 13px;
+  --new-surface: #fff4d6;
+  --new-text: #7c4106;
+  --new-border: #e8c98a;
+  --bookmark: #a55133;
+  --bookmark-surface: #fdf0ea;
+  --control-bg: var(--subtle);
+  --control-height: 2.5rem;
+  --control-compact: 2.25rem;
+  --control-radius: 8px;
+  --control-gap: 8px;
+  --control-icon: 16px;
+  --control-padding: 12px;
+  --segment-inset: 3px;
+  --segment-shadow: 0 1px 3px #18161216;
+  --radius: 10px;
+  --radius-dialog: 18px;
+  --share-canvas-width: 760px;
+  --share-preview-width: 1080px;
+  --share-picker-width: 1680px;
+  --text-caption: 0.75rem;
+  --text-meta: 0.8125rem;
+  --text-control: 0.875rem;
+  --text-body: 1rem;
+  --text-title: 1.0625rem;
+  --row-gap: 6px;
+  --focus-ring: 2px solid var(--accent);
+}
+@media (max-width: 980px) {
+  :root {
+    --reader-inset: 23px;
+    --reader-gap: 25px;
+    --calendar-width: 228px;
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --reader-inset: 14px;
+    --sheet-inset: 16px;
+    --reader-gap: 14px;
+    --text-day: 3.125rem;
+    --text-section: 1.125rem;
+    --text-title: 1rem;
+    --text-rank: 0.875rem;
+    --item-gap: 4px;
+  }
+}
+@media (max-width: 359px) {
+  :root {
+    --reader-inset: 11px;
+    --sheet-inset: 12px;
+  }
+}
+@media (pointer: coarse) {
+  :root {
+    --control-height: 2.75rem;
+    --control-compact: 2.75rem;
+  }
+}
+
+/* Export palette is scoped to the dialog, independent of the page theme. */
+.share-dialog {
+  --desk: #f4f3ef;
+  --paper: #fff;
+  --paper-edge: #deddd5;
+  --ink: #24241f;
+  --copy: #383934;
+  --secondary: #686861;
+  --rule: #e7e7e2;
+  --highlight: #b05a38;
+  --positive: #4c644e;
+  --control: #e9e8e2;
+  --shadow: #43372026;
+  --share-link: #386e68;
+}
+.share-dialog[data-theme="dark"] {
+  --desk: #191a19;
+  --paper: #262725;
+  --paper-edge: #41423e;
+  --ink: #faf8f1;
+  --copy: #e5e5dd;
+  --secondary: #b2b4aa;
+  --rule: #42433e;
+  --highlight: #f29c7e;
+  --positive: #a9cfb5;
+  --control: #30312e;
+  --shadow: #0009;
+  --share-link: #a9d7cd;
+}
