@@ -15,12 +15,11 @@ from ...notifications.feishu import send_alert
 from .config import Period
 from .enrich import enrich_repos
 from .fetcher import fetch_all
-from .models import RawPage
 from .notify import items_by_period, mark_notified, send_digest
 from .parser import parse_trending
 from .store import (
     distinct_repos_on,
-    load_raw_page,
+    load_archived_page,
     repos_seen_before,
     save_raw_page,
     save_snapshots,
@@ -46,32 +45,41 @@ def run_fetch(periods: list[Period], snapshot_date: str | None = None) -> dict[s
 
     with connect() as conn:
         run_id = start_run(conn, "github")
-        # Read prior repositories before today's rows affect novelty detection.
+
+    # Fetch outside the write transaction, including retries and pacing delays.
+    try:
+        results = fetch_all(periods, date)
+    except Exception as exc:
+        with connect() as conn:
+            finish_run(conn, run_id, "failed", stats, str(exc))
+        raise
+
+    with connect() as conn:
         seen_before = repos_seen_before(conn, date)
         today_repos: set[str] = set()
-
-        results = fetch_all(periods, date)
-
-        for period, result in results.items():
-            if isinstance(result, Exception):
-                errors.append(f"{period}: {result}")
-                stats["periods"][period] = {"error": str(result)}
+        for period, page in results.items():
+            if isinstance(page, Exception):
+                errors.append(f"{period}: {page}")
+                stats["periods"][period] = {"error": str(page)}
                 continue
-
-            page: RawPage = result
-            save_raw_page(conn, page)
 
             try:
                 snaps = parse_trending(page.html, date, period, page.fetched_at)
+                if not snaps:
+                    raise ValueError("空榜单")
+                with conn:
+                    save_raw_page(conn, page)
+                    inserted = save_snapshots(conn, snaps)
             except Exception as exc:  # noqa: BLE001 — isolate each period
-                log.error("解析 %s 榜单失败：%s", period, exc)
-                errors.append(f"{period} 解析失败: {exc}")
-                stats["periods"][period] = {"error": f"parse: {exc}"}
+                # Keep the first failed response for parser repair, never replace a good one.
+                with conn:
+                    save_raw_page(conn, page, overwrite=False)
+                log.exception("归档 %s 榜单失败", period)
+                errors.append(f"{period}: {exc}")
+                stats["periods"][period] = {"error": str(exc)}
                 continue
 
-            inserted = save_snapshots(conn, snaps)
             today_repos.update(s.full_name for s in snaps)
-
             stats["fetched"] += len(snaps)
             stats["inserted"] += inserted
             stats["periods"][period] = {"parsed": len(snaps), "inserted": inserted}
@@ -190,14 +198,17 @@ def run_reparse(snapshot_date: str, periods: list[Period]) -> dict[str, Any]:
     init_db()
     stats: dict[str, Any] = {"snapshot_date": snapshot_date, "periods": {}}
 
-    with connect() as conn:
-        for period in periods:
-            html = load_raw_page(conn, snapshot_date, period)
-            if html is None:
+    for period in periods:
+        with connect() as conn:
+            # Keep replay consistent with the archived revision read below.
+            conn.execute("BEGIN IMMEDIATE")
+            archived = load_archived_page(conn, snapshot_date, period)
+            if archived is None:
                 stats["periods"][period] = {"error": "无归档 HTML"}
                 log.warning("%s %s 没有归档的原始 HTML", snapshot_date, period)
                 continue
-            snaps = parse_trending(html, snapshot_date, period, f"{snapshot_date}T00:00:00+08:00")
+            html, fetched_at = archived
+            snaps = parse_trending(html, snapshot_date, period, fetched_at)
             inserted = save_snapshots(conn, snaps)
             stats["periods"][period] = {"parsed": len(snaps), "inserted": inserted}
             log.info(

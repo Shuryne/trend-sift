@@ -83,7 +83,10 @@ def summarize_one(
         log.warning("HN %s 摘要生成失败：%s", object_id, exc)
         return Summary(object_id, None, None, str(exc))
 
-    return Summary(object_id, str(data["summary_zh"]).strip() or None, settings.llm_model)
+    text = data.get("summary_zh")
+    if not isinstance(text, str) or not text.strip():
+        return Summary(object_id, None, None, "摘要为空或格式无效")
+    return Summary(object_id, text.strip(), settings.llm_model)
 
 
 def _load_inputs(
@@ -99,6 +102,9 @@ def _load_inputs(
 
 
 def _save_summary(conn: sqlite3.Connection, s: Summary) -> None:
+    # A failed refresh must not erase the last successful result for this prompt.
+    if not s.summary_zh or not s.summary_zh.strip():
+        return
     conn.execute(
         """
         INSERT INTO hn_summaries

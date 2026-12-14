@@ -8,6 +8,7 @@ import gzip
 import sqlite3
 from collections.abc import Iterable
 
+from ...core.editions import record_editions
 from .models import RawFeed, StorySnapshot
 
 HN_SCHEMA = """
@@ -70,7 +71,7 @@ CREATE TABLE IF NOT EXISTS hn_notifications (
 # --------------------------------------------------------------------------
 
 
-def save_raw_feed(conn: sqlite3.Connection, feed: RawFeed) -> None:
+def save_raw_feed(conn: sqlite3.Connection, feed: RawFeed, *, overwrite: bool = True) -> None:
     """Archive the latest raw response for a UTC date."""
     conn.execute(
         """
@@ -81,6 +82,7 @@ def save_raw_feed(conn: sqlite3.Connection, feed: RawFeed) -> None:
             http_status=excluded.http_status,
             body_gz=excluded.body_gz,
             fetched_at=excluded.fetched_at
+        WHERE ?
         """,
         (
             feed.snapshot_date,
@@ -88,25 +90,45 @@ def save_raw_feed(conn: sqlite3.Connection, feed: RawFeed) -> None:
             feed.http_status,
             gzip.compress(feed.body.encode("utf-8")),
             feed.fetched_at,
+            overwrite,
         ),
     )
 
 
-def load_raw_feed(conn: sqlite3.Connection, snapshot_date: str) -> str | None:
-    """Load archived JSON for parser replay."""
+def load_archived_feed(conn: sqlite3.Connection, snapshot_date: str) -> tuple[str, str] | None:
+    """Load archived JSON and the original fetch time for replay."""
     row = conn.execute(
-        "SELECT body_gz FROM hn_raw_feeds WHERE snapshot_date = ?", (snapshot_date,)
+        "SELECT body_gz, fetched_at FROM hn_raw_feeds WHERE snapshot_date = ?", (snapshot_date,)
     ).fetchone()
-    return gzip.decompress(row["body_gz"]).decode("utf-8") if row else None
+    if row is None:
+        return None
+    return gzip.decompress(row["body_gz"]).decode("utf-8"), row["fetched_at"]
+
+
+def load_raw_feed(conn: sqlite3.Connection, snapshot_date: str) -> str | None:
+    archived = load_archived_feed(conn, snapshot_date)
+    return archived[0] if archived else None
 
 
 # --------------------------------------------------------------------------
-# Layer 1: immutable structured snapshots.
+# Layer 1: complete board snapshots.
 # --------------------------------------------------------------------------
 
 
 def save_snapshots(conn: sqlite3.Connection, snaps: Iterable[StorySnapshot]) -> int:
-    """Insert snapshots idempotently without replacing existing rows."""
+    """Replace one complete board atomically and count newly appearing keys."""
+    items = list(snaps)
+    if not items:
+        return 0
+    boards = {(s.snapshot_date,) for s in items}
+    keys = {s.object_id for s in items}
+    if len(boards) != 1 or len(keys) != len(items) or len({s.rank for s in items}) != len(items):
+        raise ValueError("Invalid snapshot batch")
+    board = boards.pop()
+    previous = {
+        row[0]
+        for row in conn.execute("SELECT object_id FROM hn_snapshots WHERE snapshot_date = ?", board)
+    }
     rows = [
         (
             s.snapshot_date,
@@ -121,20 +143,20 @@ def save_snapshots(conn: sqlite3.Connection, snaps: Iterable[StorySnapshot]) -> 
             s.created_at_i,
             s.fetched_at,
         )
-        for s in snaps
+        for s in items
     ]
-    if not rows:
-        return 0
-    cur = conn.executemany(
+    conn.execute("DELETE FROM hn_snapshots WHERE snapshot_date = ?", board)
+    conn.executemany(
         """
-        INSERT OR IGNORE INTO hn_snapshots
+        INSERT INTO hn_snapshots
             (snapshot_date, rank, object_id, title, url, story_text, author,
              points, num_comments, created_at_i, fetched_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
     )
-    return cur.rowcount
+    record_editions(conn)
+    return len(keys - previous)
 
 
 def stories_seen_before(conn: sqlite3.Connection, snapshot_date: str) -> set[str]:

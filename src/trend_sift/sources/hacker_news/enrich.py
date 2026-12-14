@@ -211,13 +211,15 @@ def enrich_stories(
 
                 if not url:
                     # Text posts already contain their body in the API response.
-                    _save(conn, StoryMeta(object_id, story_text, None, None))
+                    with conn:
+                        _save(conn, StoryMeta(object_id, story_text, None, None))
                     stats["no_url"] += 1
                     continue
 
                 result = fetch_article(client, url)
                 site = urlparse(url).netloc or None
-                _save(conn, StoryMeta(object_id, story_text, result.text, site))
+                with conn:
+                    _save(conn, StoryMeta(object_id, story_text, result.text, site))
                 if result.text:
                     stats["enriched"] += 1
                 else:

@@ -13,6 +13,7 @@ from ...core.concurrency import map_concurrently
 from ...core.config import settings
 from ...core.llm import LLMError, complete_json
 from ...core.store import connect, now_iso
+from .store import publish_repositories
 
 log = logging.getLogger(__name__)
 
@@ -81,7 +82,10 @@ def summarize_one(
         log.warning("%s 摘要生成失败：%s", full_name, exc)
         return Summary(full_name, None, None, str(exc))
 
-    return Summary(full_name, str(data["summary_zh"]).strip() or None, settings.llm_model)
+    text = data.get("summary_zh")
+    if not isinstance(text, str) or not text.strip():
+        return Summary(full_name, None, None, "摘要为空或格式无效")
+    return Summary(full_name, text.strip(), settings.llm_model)
 
 
 def _load_inputs(conn: sqlite3.Connection, full_name: str) -> tuple[list[str], str | None]:
@@ -98,6 +102,9 @@ def _load_inputs(conn: sqlite3.Connection, full_name: str) -> tuple[list[str], s
 
 
 def _save_summary(conn: sqlite3.Connection, s: Summary) -> None:
+    # A failed refresh must not erase the last successful result for this prompt.
+    if not s.summary_zh or not s.summary_zh.strip():
+        return
     conn.execute(
         """
         INSERT INTO gh_summaries
@@ -110,6 +117,7 @@ def _save_summary(conn: sqlite3.Connection, s: Summary) -> None:
         """,
         (s.full_name, s.summary_zh, PROMPT_VERSION, s.model, now_iso()),
     )
+    publish_repositories(conn, [s.full_name])
 
 
 def _summarize_job(

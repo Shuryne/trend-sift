@@ -24,6 +24,32 @@ CREATE TABLE IF NOT EXISTS runs (
     stats_json  TEXT,
     error       TEXT
 );
+CREATE TABLE IF NOT EXISTS bookmarks (
+    source         TEXT NOT NULL,
+    item_key       TEXT NOT NULL,
+    title          TEXT NOT NULL,
+    url            TEXT NOT NULL,
+    discussion_url TEXT,
+    description    TEXT,
+    summary_zh     TEXT,
+    meta_json      TEXT NOT NULL DEFAULT '{}',
+    board_date     TEXT,
+    period         TEXT,
+    created_at     TEXT NOT NULL,
+    PRIMARY KEY (source, item_key)
+);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_created_at ON bookmarks (created_at DESC);
+CREATE TABLE IF NOT EXISTS likes (
+    source      TEXT NOT NULL,
+    item_key    TEXT NOT NULL COLLATE NOCASE,
+    visitor_id  TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (source, item_key, visitor_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS like_signing_key (
+    id     INTEGER PRIMARY KEY CHECK (id = 1),
+    secret BLOB NOT NULL
+);
 """
 
 

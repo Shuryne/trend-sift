@@ -193,7 +193,8 @@ def enrich_repos(full_names: list[str], force: bool = False) -> dict[str, int]:
                 if meta is None:
                     stats["failed"] += 1
                     continue
-                _save(conn, meta)
+                with conn:
+                    _save(conn, meta)
                 stats["enriched"] += 1
 
     log.info(

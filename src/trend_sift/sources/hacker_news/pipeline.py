@@ -16,7 +16,7 @@ from .enrich import enrich_stories
 from .fetcher import fetch_day, parse_feed, target_date
 from .notify import items_for, mark_notified, send_digest
 from .store import (
-    load_raw_feed,
+    load_archived_feed,
     save_raw_feed,
     save_snapshots,
     stories_on,
@@ -37,23 +37,33 @@ def run_fetch(snapshot_date: str | None = None) -> dict[str, Any]:
 
     with connect() as conn:
         run_id = start_run(conn, "hn")
-        # Read prior stories before today's rows affect novelty detection.
-        seen_before = stories_seen_before(conn, day)
 
-        try:
-            feed = fetch_day(day)
+    feed = None
+    try:
+        feed = fetch_day(day)
+        stories = parse_feed(feed.body, day, feed.fetched_at)
+        with connect() as conn:
+            seen_before = stories_seen_before(conn, day)
             save_raw_feed(conn, feed)
-            stories = parse_feed(feed.body, day, feed.fetched_at)
-
+            if (
+                not stories
+                and conn.execute(
+                    "SELECT 1 FROM hn_snapshots WHERE snapshot_date=? LIMIT 1", (day,)
+                ).fetchone()
+            ):
+                raise ValueError("HN 返回空榜，保留上次归档")
             inserted = save_snapshots(conn, stories)
-            stats["fetched"] = len(stories)
-            stats["inserted"] = inserted
-            stats["new_stories"] = len({s.object_id for s in stories} - seen_before)
-            log.info("HN %s：解析 %d 条，新增 %d 条", day, len(stories), inserted)
-        except Exception as exc:  # noqa: BLE001 — let callers decide alert behavior
-            log.exception("HN %s 抓取失败", day)
-            error = str(exc)
+        stats["fetched"] = len(stories)
+        stats["inserted"] = inserted
+        stats["new_stories"] = len({s.object_id for s in stories} - seen_before)
+        log.info("HN %s：解析 %d 条，新增 %d 条", day, len(stories), inserted)
+    except Exception as exc:  # noqa: BLE001 — let callers decide alert behavior
+        log.exception("HN %s 抓取失败", day)
+        error = str(exc) or type(exc).__name__
 
+    with connect() as conn:
+        if error and feed:
+            save_raw_feed(conn, feed, overwrite=False)
         status = "failed" if error else "ok"
         finish_run(conn, run_id, status, stats, error)
         stats["status"] = status
@@ -160,11 +170,13 @@ def run_reparse(snapshot_date: str) -> dict[str, Any]:
     """Reparse archived JSON without issuing network requests."""
     init_db()
     with connect() as conn:
-        body = load_raw_feed(conn, snapshot_date)
-        if body is None:
+        conn.execute("BEGIN IMMEDIATE")
+        archived = load_archived_feed(conn, snapshot_date)
+        if archived is None:
             log.warning("%s 没有归档的 HN 原始响应", snapshot_date)
             return {"snapshot_date": snapshot_date, "error": "无归档 JSON"}
-        stories = parse_feed(body, snapshot_date, f"{snapshot_date}T00:00:00+00:00")
+        body, fetched_at = archived
+        stories = parse_feed(body, snapshot_date, fetched_at)
         inserted = save_snapshots(conn, stories)
         log.info("重放 HN %s：解析 %d 条，新增 %d 条", snapshot_date, len(stories), inserted)
     return {"snapshot_date": snapshot_date, "parsed": len(stories), "inserted": inserted}
