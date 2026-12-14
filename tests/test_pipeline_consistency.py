@@ -201,3 +201,47 @@ def test_failed_force_refresh_preserves_cached_summary(
         with connect(db) as conn:
             assert conn.execute(f"SELECT summary_zh FROM {table}").fetchone()[0] == "original"
     assert refresh().summary_zh == "updated"
+
+
+@pytest.mark.parametrize("source", ["github", "hacker-news"])
+@pytest.mark.parametrize(
+    ("attempted", "failed", "expected"),
+    [(0, 0, "ok"), (2, 1, "partial"), (2, 2, "failed")],
+)
+def test_summary_status(
+    monkeypatch: pytest.MonkeyPatch, source: str, attempted: int, failed: int, expected: str
+) -> None:
+    pipeline = gh if source == "github" else hn
+    monkeypatch.setattr(pipeline, "run_fetch", lambda *_: {"errors": []})
+    monkeypatch.setattr(pipeline, "run_enrich", lambda *_: {"failed": 1})
+    monkeypatch.setattr(
+        pipeline, "run_summarize", lambda *_: {"attempted": attempted, "failed": failed}
+    )
+    result = gh.run_all(["daily"], DAY) if source == "github" else hn.run_all(DAY)
+    assert result["status"] == expected
+    assert bool(result["errors"]) == bool(failed)
+
+
+def test_conflicting_issue_keeps_published_day_and_raw_response(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    other = "2026-09-11"
+    monkeypatch.setattr(settings, "hn_lag_days", 2)
+    monkeypatch.setattr(hn, "fetch_day", lambda day: replace(feed(day), snapshot_date=day))
+    assert hn.run_fetch(DAY)["status"] == "ok"
+    monkeypatch.setattr(settings, "hn_lag_days", 1)
+    result = hn.run_fetch(other)
+    assert result["status"] == "failed"
+    assert "2026-09-12" in result["errors"][0] and DAY in result["errors"][0]
+    with connect(db) as conn:
+        assert load_raw_feed(conn, other) == feed(other).body
+        assert [tuple(r) for r in conn.execute("SELECT * FROM hn_editions")] == [
+            (DAY, "2026-09-12")
+        ]
+        assert not conn.execute(
+            "SELECT 1 FROM hn_snapshots WHERE snapshot_date=?", (other,)
+        ).fetchone()
+    monkeypatch.setattr(settings, "hn_lag_days", 2)
+    assert hn.run_reparse(other)["inserted"] == 1

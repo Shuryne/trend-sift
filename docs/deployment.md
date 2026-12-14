@@ -8,7 +8,7 @@
 cp .env.example .env  # 仅首次；已有配置不要覆盖
 ```
 
-按 [配置表](../README.md#配置) 填写模型与飞书参数。公开部署前先检查[收藏与点赞](#收藏与点赞)和[站点地址](#搜索与链接预览)。默认调度配置如下。
+按 [配置表](../README.md#配置) 填写模型参数。公开部署前先检查[收藏与点赞](#收藏与点赞)和[站点地址](#搜索与链接预览)。默认调度配置如下。
 
 ```dotenv
 SCHEDULE_ENABLED=true
@@ -30,7 +30,7 @@ Compose 只有一个 `web` 服务：单副本、单 Uvicorn worker，同时提�
 
 ## 每日任务
 
-默认配置下，后端启动后等待下一个北京时间 **09:00**，到点后在线程中调用现有抓取、摘要和飞书推送流水线，
+默认配置下，后端启动后等待下一个北京时间 **09:00**，到点后在线程中抓取榜单、补全资料并生成摘要，
 不会阻塞网页请求。执行完成后等待下一次计划时间，任务不会在进程内重叠。
 
 - 启动不立即执行，不补跑停机期间错过的任务。
@@ -43,15 +43,11 @@ Compose 只有一个 `web` 服务：单副本、单 Uvicorn worker，同时提�
 首次需要数据时，可在每日任务未运行时手动执行一次：
 
 ```bash
-# 抓取并生成摘要，不推送飞书
-docker compose exec web trend-sift run --dry-run
-# 或完整运行（会推送飞书）
 docker compose exec web trend-sift run
 ```
 
 需要在启动网页前检查配置，可使用 `docker compose run --rm web trend-sift doctor`。
-手动命令与定时任务没有跨进程锁，应避免同时执行。通知沿用现有逻辑，手动重复运行 `digest`
-模式仍可能重复推送。
+手动命令与定时任务没有跨进程锁，应避免同时执行。
 
 ## 数据存储
 
@@ -126,11 +122,11 @@ TREND_SIFT_PUBLIC_URL=https://trend-sift.shuryne.com
 GOOGLE_SITE_VERIFICATION=
 ```
 
-规范地址、站点地图、分享预览和飞书卡片的本站链接都使用此地址。
-留空时，页面按访问请求的协议和域名生成链接，飞书不加本站入口。
+规范地址、站点地图和分享预览都使用此地址。
+留空时，页面按访问请求的协议和域名生成链接。
 反向代理后建议显式填写，以免使用内部 HTTP 地址。无需改动前端源码。
 
-1. 升级前用 SQLite backup 备份数据库，保留原有挂载，前后端从同一提交构建。首次启动会按现有 `HN_LAG_DAYS` 登记历史期号，确定日报公开范围并补齐[项目库](architecture.md#项目库与上榜历史)。无需重新抓取、生成摘要或推送。
+1. 升级前用 SQLite backup 备份数据库，保留原有挂载，前后端从同一提交构建。首次启动会按现有 `HN_LAG_DAYS` 登记历史期号，确定日报公开范围并补齐[项目库](architecture.md#项目库与上榜历史)。无需重新抓取或生成摘要。
 2. 通过 HTML 标签验证 [Google Search Console](https://search.google.com/search-console/) 时，将验证标签的 `content` 值填入 `GOOGLE_SITE_VERIFICATION`。已用其他方式验证可留空。
 3. 检查公网首页、`/github`、`/github/weekly`、`/github/monthly`、`/hacker-news`、`/archive` 和 `/repos`。从目录各打开一期日报和一个项目。确认原始 HTML 包含正文，规范地址与分享封面使用公网 HTTPS 域名。代理白名单应包含详情页 `/repo/*` 和点击接口 `POST /api/repo-clicks`。
 4. 检查公网 `/robots.txt` 与 `/sitemap.xml`。地图只包含有内容的入口、公开日报和项目。完成站长验证后提交地图，抽查抓取结果和规范地址。后续按榜单、日报和项目页分别查看展示与点击。

@@ -6,13 +6,9 @@ import pytest
 from tenacity import wait_none
 
 from trend_sift.core import llm
-from trend_sift.core.config import settings
-from trend_sift.notifications import feishu
 from trend_sift.sources.github import fetcher as github_fetcher
-from trend_sift.sources.github import pipeline as github_pipeline
 from trend_sift.sources.hacker_news import enrich as hn_enrich
 from trend_sift.sources.hacker_news import fetcher as hn_fetcher
-from trend_sift.sources.hacker_news import pipeline as hn_pipeline
 
 
 def client_with(handler: Callable[[httpx.Request], httpx.Response]) -> httpx.Client:
@@ -64,28 +60,6 @@ def test_hn_server_error_is_retried() -> None:
     with client_with(handler) as client, pytest.raises(httpx.HTTPStatusError):
         hn_fetcher._get(client, "https://example.test")
     assert attempts == 3
-
-
-def test_feishu_success_and_business_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "feishu_webhook_url", "https://example.test/hook")
-    monkeypatch.setattr(settings, "feishu_secret", "")
-
-    def success(url: str, **_: object) -> httpx.Response:
-        return httpx.Response(200, json={"code": 0}, request=httpx.Request("POST", url))
-
-    monkeypatch.setattr(httpx, "post", success)
-    feishu.post({"msg_type": "text"})
-
-    def rejected(url: str, **_: object) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={"code": 19001, "msg": "bad card"},
-            request=httpx.Request("POST", url),
-        )
-
-    monkeypatch.setattr(httpx, "post", rejected)
-    with pytest.raises(feishu.NotifyError, match="19001"):
-        feishu.post({"msg_type": "interactive"})
 
 
 def test_llm_text_fallback_extracts_json() -> None:
@@ -169,19 +143,3 @@ def test_hn_article_fetch_classifies_non_html() -> None:
 
     assert result.text is None
     assert result.outcome == "non_html"
-
-
-def test_dry_run_never_sends(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(github_pipeline, "init_db", lambda: None)
-    monkeypatch.setattr(github_pipeline, "items_by_period", lambda *_: {"daily": [object()]})
-    monkeypatch.setattr(hn_pipeline, "init_db", lambda: None)
-    monkeypatch.setattr(hn_pipeline, "items_for", lambda *_: [object()])
-
-    def unexpected_send(*_: object) -> int:
-        raise AssertionError("dry-run attempted to send")
-
-    monkeypatch.setattr(github_pipeline, "send_digest", unexpected_send)
-    monkeypatch.setattr(hn_pipeline, "send_digest", unexpected_send)
-
-    assert github_pipeline.run_notify("2026-08-24", dry_run=True)["cards"] == 0
-    assert hn_pipeline.run_notify("2026-08-22", dry_run=True)["cards"] == 0

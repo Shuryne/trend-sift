@@ -1,14 +1,14 @@
 """Hacker News persistence schema plus raw-feed and snapshot operations.
 
-Enrichment, summary, and notification writes stay with their producing modules because
-their SQL is coupled to fetching, prompt versions, and delivery semantics.
+Enrichment and summary writes stay with their producing modules because
+their SQL is coupled to fetching and prompt versions.
 """
 
 import gzip
 import sqlite3
 from collections.abc import Iterable
 
-from ...core.editions import record_editions
+from ...core.editions import record_edition
 from .models import RawFeed, StorySnapshot
 
 HN_SCHEMA = """
@@ -56,12 +56,6 @@ CREATE TABLE IF NOT EXISTS hn_summaries (
     model          TEXT,
     created_at     TEXT NOT NULL,
     UNIQUE(object_id, prompt_version)
-);
-
-CREATE TABLE IF NOT EXISTS hn_notifications (
-    object_id         TEXT PRIMARY KEY,
-    first_notified_at TEXT NOT NULL,
-    snapshot_date     TEXT NOT NULL
 );
 """
 
@@ -145,6 +139,7 @@ def save_snapshots(conn: sqlite3.Connection, snaps: Iterable[StorySnapshot]) -> 
         )
         for s in items
     ]
+    record_edition(conn, board[0])
     conn.execute("DELETE FROM hn_snapshots WHERE snapshot_date = ?", board)
     conn.executemany(
         """
@@ -155,7 +150,6 @@ def save_snapshots(conn: sqlite3.Connection, snaps: Iterable[StorySnapshot]) -> 
         """,
         rows,
     )
-    record_editions(conn)
     return len(keys - previous)
 
 

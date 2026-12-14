@@ -11,17 +11,12 @@ from urllib.parse import urlparse
 from ..core.config import settings
 from ..core.schema import init_db
 from ..core.store import connect, today_str
-from ..notifications.feishu import fmt_num, payload_kb
 from ..sources.github import pipeline as gh_pipeline
 from ..sources.github.config import period_list
-from ..sources.github.notify import PERIOD_META, PERIOD_ORDER, items_by_period
-from ..sources.github.notify import build_card as gh_build_card
-from ..sources.github.store import days_on_board, distinct_repos_on
+from ..sources.github.store import distinct_repos_on
 from ..sources.github.summarize import PROMPT_VERSION as GH_PROMPT_VERSION
 from ..sources.hacker_news import pipeline as hn_pipeline
 from ..sources.hacker_news.fetcher import target_date as hn_target_date
-from ..sources.hacker_news.notify import build_card as hn_build_card
-from ..sources.hacker_news.notify import items_for
 from ..sources.hacker_news.store import stories_on
 from ..sources.hacker_news.summarize import PROMPT_VERSION as HN_PROMPT_VERSION
 
@@ -84,78 +79,17 @@ def cmd_gh_summarize(args: argparse.Namespace) -> int:
         f"新生成 {s['ok']}，失败 {s['failed']}，命中缓存 {s['skipped_cached']}，"
         f"并发 {s['concurrency']}，耗时 {s['elapsed_seconds']:.2f} 秒"
     )
-    return 0
-
-
-def cmd_gh_notify(args: argparse.Namespace) -> int:
-    s = gh_pipeline.run_notify(args.date, dry_run=args.dry_run)
-    if args.dry_run:
-        print("\n[dry-run] 以下内容不会实际发送")
-        _gh_preview(args.date)
-    else:
-        detail = "，".join(f"{p} {n} 个" for p, n in s["by_period"].items())
-        print(f"\n已发送 {s['cards']} 张卡片（{detail}）")
-    return 0
+    return int(bool(s["failed"]))
 
 
 def cmd_gh_run(args: argparse.Namespace) -> int:
-    stats = gh_pipeline.run_all(period_list(), args.date, dry_run=args.dry_run)
+    stats = gh_pipeline.run_all(period_list(), args.date)
     _print_pipeline("GitHub Trending", stats)
-    if args.dry_run:
-        _gh_preview(args.date)
     return 0 if stats["status"] == "ok" else 1
-
-
-def _gh_preview(date: str | None) -> None:
-    """Print the pending payload using the same structure as the actual cards."""
-    snapshot_date = date or today_str()
-    grouped = items_by_period(snapshot_date, GH_PROMPT_VERSION)
-    if not grouped:
-        print("  （没有待推送项目）")
-        return
-
-    n = settings.expanded_per_section
-    sizes: list[str] = []
-
-    for period in PERIOD_ORDER:
-        items = grouped.get(period)
-        if not items:
-            continue
-        meta = PERIOD_META[period]
-        new_count = sum(1 for i in items if i.is_new)
-        print(f"\n╭─ {meta.title} " + "─" * (72 - len(meta.title)))
-        for i, it in enumerate(items, 1):
-            if i == n + 1:
-                print(f"│  ▸ 展开剩余 {len(items) - n} 个 " + "┈" * 38)
-            growth = f"{meta.growth_label} +{fmt_num(it.stars_period)}" if it.stars_period else ""
-            tags = [f"⭐{fmt_num(it.stars)}", growth, it.language or ""]
-            if it.days > 1:
-                tags.append(f"在榜{it.days}天")
-            fold = "  " if i > n else ""  # Indent items in the collapsed section.
-            print(f"│ {fold}{i:>2}. {it.full_name}{' 🆕' if it.is_new else ''}")
-            print(f"│ {fold}     {it.summary_zh or it.description or '（无描述）'}")
-            print(f"│ {fold}     {'  ·  '.join(t for t in tags if t)}")
-        payload = {
-            "msg_type": "interactive",
-            "card": gh_build_card(items, period, snapshot_date),
-        }
-        kb = payload_kb(payload)
-        sizes.append(f"{period} {kb:.1f}KB")
-        print(
-            f"╰─ 共 {len(items)} 个项目，展开 {min(n, len(items))} 个"
-            f"，🆕 {new_count} 个首次上榜  ·  {kb:.1f} KB"
-        )
-
-    total = sum(len(v) for v in grouped.values())
-    print(
-        f"\n将发送 {len(grouped)} 张卡片，合计 {total} 条目（含跨榜重复）"
-        f"；体积 {'，'.join(sizes)}，单张上限 20 KB"
-    )
 
 
 def cmd_gh_show(args: argparse.Namespace) -> int:
     date = args.date or today_str()
-    init_db()
     with connect() as conn:
         rows = distinct_repos_on(conn, date)
         if not rows:
@@ -168,7 +102,6 @@ def cmd_gh_show(args: argparse.Namespace) -> int:
                 (GH_PROMPT_VERSION,),
             )
         }
-        notified = {r["full_name"] for r in conn.execute("SELECT full_name FROM gh_notifications")}
 
         have = sum(1 for r in rows if summaries.get(r["full_name"]))
         print(f"\n{date}  去重后 {len(rows)} 个仓库，其中 {have} 个已有摘要\n")
@@ -179,20 +112,18 @@ def cmd_gh_show(args: argparse.Namespace) -> int:
                 f"{(r['language'] or '-')[:11]:<13}"
                 f"{r['stars'] or 0:>9,}"
                 f"{r['stars_period'] or 0:>8,}"
-                f"{days_on_board(conn, r['full_name']):>5} 天"
-                f"  {'√' if r['full_name'] in notified else ' '}"
+                f"{r['days_on_board']:>5} 天"
             )
             print(f"    {summary or '（无摘要）'}")
     return 0
 
 
 def cmd_gh_history(args: argparse.Namespace) -> int:
-    init_db()
     with connect() as conn:
         rows = conn.execute(
             """
             SELECT snapshot_date, period, rank, stars, stars_period
-            FROM gh_snapshots WHERE full_name = ?
+            FROM gh_snapshots WHERE full_name = ? COLLATE NOCASE
             ORDER BY snapshot_date, period
             """,
             (args.repo,),
@@ -255,60 +186,17 @@ def cmd_hn_summarize(args: argparse.Namespace) -> int:
         f"新生成 {s['ok']}，失败 {s['failed']}，命中缓存 {s['skipped_cached']}，"
         f"并发 {s['concurrency']}，耗时 {s['elapsed_seconds']:.2f} 秒"
     )
-    return 0
-
-
-def cmd_hn_notify(args: argparse.Namespace) -> int:
-    s = hn_pipeline.run_notify(args.date, dry_run=args.dry_run)
-    if args.dry_run:
-        print("\n[dry-run] 以下内容不会实际发送")
-        _hn_preview(args.date)
-    else:
-        print(f"\n已发送 {s['cards']} 张卡片（{s['items']} 条）")
-    return 0
+    return int(bool(s["failed"]))
 
 
 def cmd_hn_run(args: argparse.Namespace) -> int:
-    stats = hn_pipeline.run_all(args.date, dry_run=args.dry_run)
+    stats = hn_pipeline.run_all(args.date)
     _print_pipeline("Hacker News", stats)
-    if args.dry_run:
-        _hn_preview(args.date or stats["snapshot_date"])
     return 0 if stats["status"] == "ok" else 1
-
-
-def _hn_preview(date: str | None) -> None:
-    day = date or hn_target_date()
-    items = items_for(day, HN_PROMPT_VERSION)
-    if not items:
-        print("  （没有待推送条目）")
-        return
-
-    n = settings.expanded_per_section
-    new_count = sum(1 for i in items if i.is_new)
-    print(f"\n╭─ Hacker News 热帖 {day} (UTC) " + "─" * 42)
-    for i, it in enumerate(items, 1):
-        if i == n + 1:
-            print(f"│  ▸ 展开剩余 {len(items) - n} 条 " + "┈" * 38)
-        fold = "  " if i > n else ""
-        tags = [f"▲{fmt_num(it.points)}", f"{it.num_comments} 评论"]
-        if it.author:
-            tags.append(f"@{it.author}")
-        if it.url is None:
-            tags.append("文本帖")
-        print(f"│ {fold}{i:>2}. {it.title[:66]}{' 🆕' if it.is_new else ''}")
-        print(f"│ {fold}     {it.summary_zh or '（无摘要）'}")
-        print(f"│ {fold}     {'  ·  '.join(tags)}")
-
-    kb = payload_kb({"msg_type": "interactive", "card": hn_build_card(items, day)})
-    print(
-        f"╰─ 共 {len(items)} 条，展开 {min(n, len(items))} 条"
-        f"，🆕 {new_count} 条首次上榜  ·  {kb:.1f} KB"
-    )
 
 
 def cmd_hn_show(args: argparse.Namespace) -> int:
     day = args.date or hn_target_date()
-    init_db()
     with connect() as conn:
         rows = stories_on(conn, day)
         if not rows:
@@ -321,16 +209,14 @@ def cmd_hn_show(args: argparse.Namespace) -> int:
                 (HN_PROMPT_VERSION,),
             )
         }
-        notified = {r["object_id"] for r in conn.execute("SELECT object_id FROM hn_notifications")}
 
         have = sum(1 for r in rows if summaries.get(r["object_id"]))
         print(f"\nHN {day} (UTC)  {len(rows)} 条，其中 {have} 条已有摘要\n")
         for r in rows:
-            mark = "√" if r["object_id"] in notified else " "
             kind = "  [文本帖]" if not r["url"] else ""
             print(
                 f"{r['rank']:>3}. ▲{r['points'] or 0:<6} 💬{r['num_comments'] or 0:<5}"
-                f" {mark}  {r['title'][:60]}{kind}"
+                f"  {r['title'][:60]}{kind}"
             )
             print(f"      {summaries.get(r['object_id']) or '（无摘要）'}")
     return 0
@@ -351,7 +237,7 @@ def cmd_hn_reparse(args: argparse.Namespace) -> int:
 def _print_pipeline(name: str, stats: dict[str, Any]) -> None:
     bar = "=" * 60
     print(f"\n{bar}\n{name} {stats['snapshot_date']}  状态 {stats['status']}\n{bar}")
-    for stage in ("fetch", "enrich", "summarize", "notify"):
+    for stage in ("fetch", "enrich", "summarize"):
         s = stats.get(stage, {})
         if "error" in s:
             print(f"  {stage:<10} 失败: {s['error']}")
@@ -363,15 +249,12 @@ def _print_pipeline(name: str, stats: dict[str, Any]) -> None:
 
 def cmd_run(args: argparse.Namespace) -> int:
     """Run both independent pipelines without allowing one to block the other."""
-    gh = gh_pipeline.run_all(period_list(), args.github_date, dry_run=args.dry_run)
+    init_db(backfill=False)
+    gh = gh_pipeline.run_all(period_list(), args.github_date)
     _print_pipeline("GitHub Trending", gh)
-    if args.dry_run:
-        _gh_preview(args.github_date)
 
-    hn = hn_pipeline.run_all(args.hn_date, dry_run=args.dry_run)
+    hn = hn_pipeline.run_all(args.hn_date)
     _print_pipeline("Hacker News", hn)
-    if args.dry_run:
-        _hn_preview(hn["snapshot_date"])
 
     return 0 if gh["status"] == "ok" and hn["status"] == "ok" else 1
 
@@ -415,18 +298,6 @@ def cmd_doctor(_: argparse.Namespace) -> int:
         "✓" if settings.github_token else "!",
         "GITHUB_TOKEN",
         "已填写" if settings.github_token else "未配置（匿名限流 60 次/小时，富化可能中途降级）",
-    )
-    note(
-        "✓" if settings.feishu_webhook_url else "!",
-        "FEISHU_WEBHOOK_URL",
-        urlparse(settings.feishu_webhook_url).netloc
-        if settings.feishu_webhook_url
-        else "未配置（仅正式推送需要，dry-run 不受影响）",
-    )
-    note(
-        "·",
-        "FEISHU_SECRET",
-        "已填写（启用签名校验）" if settings.feishu_secret else "未配置（未启用签名校验）",
     )
     note(
         "·",

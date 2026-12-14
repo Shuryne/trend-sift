@@ -21,10 +21,10 @@ def next_run(now: datetime, schedule_time: str, timezone: str) -> datetime:
 
 
 def run_pipeline() -> int:
-    """Reuse the manual pipeline, including its existing logging and notifications."""
+    """Reuse the manual pipeline, including its logging."""
     from .cli.commands import cmd_run
 
-    return cmd_run(argparse.Namespace(github_date=None, hn_date=None, dry_run=False))
+    return cmd_run(argparse.Namespace(github_date=None, hn_date=None))
 
 
 async def daily_loop(

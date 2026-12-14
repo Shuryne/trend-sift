@@ -94,5 +94,4 @@ def test_pipeline_reuses_cli(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(commands, "cmd_run", run)
     assert scheduler.run_pipeline() == 0
     args = run.call_args.args[0]
-    assert not args.dry_run
     assert args.github_date is None and args.hn_date is None

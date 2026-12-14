@@ -10,7 +10,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 CST = ZoneInfo("Asia/Shanghai")
 
-NotifyMode = Literal["digest", "new_only"]
 LlmResponseFormat = Literal["auto", "json_schema", "json_object", "text"]
 
 
@@ -48,15 +47,9 @@ class Settings(BaseSettings):
     github_periods: str = "daily,weekly,monthly"
     github_request_delay_seconds: Annotated[float, Field(ge=0)] = 2.0
 
-    feishu_webhook_url: str = ""
-    feishu_secret: str = ""
-
     hn_lag_days: Annotated[int, Field(ge=0)] = 2
     hn_min_points: Annotated[int, Field(ge=0)] = 100
     hn_top_n: Annotated[int, Field(ge=1, le=35)] = 25
-
-    notify_mode: NotifyMode = "digest"
-    expanded_per_section: Annotated[int, Field(ge=0)] = 5
 
     trend_sift_db_path: Path = PROJECT_ROOT / "data" / "trending.db"
     trend_sift_log_dir: Path = PROJECT_ROOT / "logs"
@@ -114,11 +107,6 @@ class Settings(BaseSettings):
         ]
         if missing:
             raise RuntimeError(f".env 中缺少 {', '.join(missing)}，无法调用 LLM")
-
-    def require_feishu(self) -> None:
-        """Raise a user-facing error when the Feishu webhook is absent."""
-        if not self.feishu_webhook_url:
-            raise RuntimeError(".env 中缺少 FEISHU_WEBHOOK_URL，无法推送飞书")
 
 
 settings = Settings()

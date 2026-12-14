@@ -7,7 +7,6 @@ from trend_sift.core.schema import init_db
 from trend_sift.core.store import connect, finish_run, start_run
 from trend_sift.sources.github.models import RawPage, RepoSnapshot
 from trend_sift.sources.github.store import (
-    days_on_board,
     distinct_repos_on,
     load_raw_page,
     repos_seen_before,
@@ -65,7 +64,11 @@ def test_github_archive_and_snapshots_are_idempotent(tmp_path: Path) -> None:
         assert save_snapshots(conn, [snapshot]) == 1
         assert save_snapshots(conn, [snapshot]) == 0
         assert distinct_repos_on(conn, "2026-08-23")[0]["full_name"] == "openai/codex"
-        assert days_on_board(conn, "openai/codex") == 1
+        save_snapshots(
+            conn, [replace(snapshot, snapshot_date="2026-08-24", full_name="OpenAI/Codex")]
+        )
+        assert distinct_repos_on(conn, "2026-08-23")[0]["days_on_board"] == 1
+        assert distinct_repos_on(conn, "2026-08-24")[0]["days_on_board"] == 2
         assert repos_seen_before(conn, "2026-08-24") == {"openai/codex"}
 
 

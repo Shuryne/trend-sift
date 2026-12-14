@@ -1,8 +1,8 @@
 .DEFAULT_GOAL := help
 CLI := uv run --frozen trend-sift
 
-.PHONY: help setup doctor run dry-run test lint format typecheck check clean-db \
-	docker-build docker-dry-run dev web-install web-dev api-dev web-build web-up
+.PHONY: help setup doctor run test lint format typecheck check clean-db \
+	docker-build docker-run dev web-install web-dev api-dev web-build web-up
 
 help:  ## 显示可用命令
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -16,11 +16,8 @@ setup:  ## 安装锁定依赖并创建本地配置
 doctor:  ## 检查配置、LLM 与数据库
 	@$(CLI) doctor
 
-run:  ## 运行全部数据源并推送
+run:  ## 抓取全部数据源并生成摘要
 	@$(CLI) run
-
-dry-run:  ## 运行全部数据源但只预览
-	@$(CLI) run --dry-run
 
 test:  ## 运行测试与覆盖率检查
 	@uv run --frozen pytest
@@ -47,8 +44,8 @@ clean-db:  ## 删除本地数据库（交互确认）
 docker-build:  ## 构建本地容器镜像
 	docker compose build
 
-docker-dry-run:  ## 使用容器运行完整预览
-	docker compose run --rm web trend-sift run --dry-run
+docker-run:  ## 使用容器抓取并生成摘要
+	docker compose run --rm web trend-sift run
 
 web-install:  ## 安装前端锁定依赖
 	pnpm --dir web install --frozen-lockfile

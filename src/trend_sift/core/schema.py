@@ -9,13 +9,14 @@ from .editions import EDITION_SCHEMA, initialize_archive
 from .store import COMMON_SCHEMA, connect
 
 
-def init_db(db_path: Path | None = None) -> None:
-    """Create all tables and indexes idempotently."""
+def init_db(db_path: Path | None = None, *, backfill: bool = True) -> None:
+    """Create schema once per command. Web startup also reconciles imported history."""
     with connect(db_path) as conn:
         conn.executescript(COMMON_SCHEMA + GH_SCHEMA + HN_SCHEMA + EDITION_SCHEMA)
         conn.execute(
             "INSERT OR IGNORE INTO like_signing_key (id, secret) VALUES (1, ?)",
             (secrets.token_bytes(32),),
         )
-        initialize_archive(conn)
-        publish_repositories(conn)
+        initialize_archive(conn, backfill=backfill)
+        if backfill:
+            publish_repositories(conn)

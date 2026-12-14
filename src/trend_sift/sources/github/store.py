@@ -1,7 +1,7 @@
 """GitHub persistence schema plus raw-page and snapshot operations.
 
-Enrichment, summary, and notification writes stay with their producing modules because
-their SQL is coupled to API calls, prompt versions, and delivery semantics.
+Enrichment and summary writes stay with their producing modules because
+their SQL is coupled to API calls and prompt versions.
 """
 
 import gzip
@@ -39,8 +39,11 @@ CREATE TABLE IF NOT EXISTS gh_snapshots (
     UNIQUE(snapshot_date, period, full_name)
 );
 CREATE INDEX IF NOT EXISTS idx_gh_snap_repo ON gh_snapshots(full_name, snapshot_date);
-CREATE INDEX IF NOT EXISTS idx_gh_snap_repo_nocase ON gh_snapshots(full_name COLLATE NOCASE);
-CREATE INDEX IF NOT EXISTS idx_gh_snap_date ON gh_snapshots(snapshot_date, period, rank);
+CREATE INDEX IF NOT EXISTS idx_gh_repo_history
+    ON gh_snapshots(full_name COLLATE NOCASE, snapshot_date, period, rank);
+CREATE INDEX IF NOT EXISTS idx_gh_period_date_rank ON gh_snapshots(period, snapshot_date, rank);
+DROP INDEX IF EXISTS idx_gh_snap_repo_nocase;
+DROP INDEX IF EXISTS idx_gh_snap_date;
 
 CREATE TABLE IF NOT EXISTS gh_repos (
     full_name   TEXT PRIMARY KEY,
@@ -76,12 +79,6 @@ CREATE TABLE IF NOT EXISTS gh_repo_clicks (
     clicks  INTEGER NOT NULL,
     PRIMARY KEY (day, slug, source, action)
 ) WITHOUT ROWID;
-
-CREATE TABLE IF NOT EXISTS gh_notifications (
-    full_name         TEXT PRIMARY KEY,
-    first_notified_at TEXT NOT NULL,
-    snapshot_date     TEXT NOT NULL
-);
 """
 
 
@@ -222,26 +219,21 @@ def repos_seen_before(conn: sqlite3.Connection, snapshot_date: str) -> set[str]:
 def distinct_repos_on(conn: sqlite3.Connection, snapshot_date: str) -> list[sqlite3.Row]:
     """Return repositories deduplicated across periods using their best rank.
 
-    Enrichment and summaries are repository-level; notifications retain period detail.
+    Enrichment and summaries are repository-level.
     """
     return conn.execute(
         """
         SELECT full_name, description, language, stars, forks,
                MIN(rank) AS best_rank,
                MAX(stars_period) AS stars_period,
-               GROUP_CONCAT(period) AS periods
-        FROM gh_snapshots
+               GROUP_CONCAT(period) AS periods,
+               (SELECT COUNT(DISTINCT h.snapshot_date) FROM gh_snapshots h
+                WHERE h.full_name = s.full_name COLLATE NOCASE
+                  AND h.snapshot_date <= s.snapshot_date) AS days_on_board
+        FROM gh_snapshots s
         WHERE snapshot_date = ?
         GROUP BY full_name
         ORDER BY best_rank
         """,
         (snapshot_date,),
     ).fetchall()
-
-
-def days_on_board(conn: sqlite3.Connection, full_name: str) -> int:
-    row = conn.execute(
-        "SELECT COUNT(DISTINCT snapshot_date) AS n FROM gh_snapshots WHERE full_name = ?",
-        (full_name,),
-    ).fetchone()
-    return row["n"] if row else 0

@@ -5,7 +5,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: 请删除所有 token、webhook、数据库内容和其他敏感信息后再提交。
+      value: 请删除所有 token、数据库内容和其他敏感信息后再提交。
   - type: textarea
     id: description
     attributes:

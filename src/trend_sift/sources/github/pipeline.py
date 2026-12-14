@@ -1,7 +1,6 @@
-"""GitHub pipeline: fetch, archive, parse, enrich, summarize, and notify.
+"""GitHub pipeline: fetch, archive, parse, enrich, and summarize.
 
-SQLite-backed stages can be rerun independently. Historical snapshots survive fetch
-failures, and notifications remain pending until their delivery records are written.
+SQLite-backed stages can be rerun independently. Failed fetches preserve existing snapshots.
 """
 
 import logging
@@ -9,13 +8,11 @@ import time
 from typing import Any
 
 from ...core.config import settings
-from ...core.schema import init_db
+from ...core.pipeline import run_stages
 from ...core.store import connect, finish_run, start_run, today_str
-from ...notifications.feishu import send_alert
 from .config import Period
 from .enrich import enrich_repos
 from .fetcher import fetch_all
-from .notify import items_by_period, mark_notified, send_digest
 from .parser import parse_trending
 from .store import (
     distinct_repos_on,
@@ -32,7 +29,6 @@ log = logging.getLogger(__name__)
 def run_fetch(periods: list[Period], snapshot_date: str | None = None) -> dict[str, Any]:
     """Fetch and persist a snapshot while returning run statistics."""
     date = snapshot_date or today_str()
-    init_db()
 
     stats: dict[str, Any] = {
         "snapshot_date": date,
@@ -97,7 +93,6 @@ def run_fetch(periods: list[Period], snapshot_date: str | None = None) -> dict[s
 
 def run_enrich(snapshot_date: str | None = None, force: bool = False) -> dict[str, int]:
     date = snapshot_date or today_str()
-    init_db()
     with connect() as conn:
         repos = [r["full_name"] for r in distinct_repos_on(conn, date)]
     if not repos:
@@ -109,7 +104,6 @@ def run_enrich(snapshot_date: str | None = None, force: bool = False) -> dict[st
 def run_summarize(snapshot_date: str | None = None, force: bool = False) -> dict[str, Any]:
     started = time.perf_counter()
     date = snapshot_date or today_str()
-    init_db()
     with connect() as conn:
         repos = [(r["full_name"], r["description"]) for r in distinct_repos_on(conn, date)]
     if not repos:
@@ -130,64 +124,19 @@ def run_summarize(snapshot_date: str | None = None, force: bool = False) -> dict
     }
 
 
-def run_notify(snapshot_date: str | None = None, dry_run: bool = False) -> dict[str, Any]:
-    date = snapshot_date or today_str()
-    init_db()
-    grouped = items_by_period(date, PROMPT_VERSION)
-    counts = {p: len(v) for p, v in grouped.items()}
-
-    if dry_run:
-        log.info("dry-run：%s，未实际发送", counts or "无待推送项目")
-        return {"by_period": counts, "cards": 0, "dry_run": True}
-
-    if not grouped:
-        return {"by_period": {}, "cards": 0}
-
-    cards = send_digest(grouped, date)
-    mark_notified(grouped, date)
-    return {"by_period": counts, "cards": cards}
-
-
 def run_all(
     periods: list[Period],
     snapshot_date: str | None = None,
-    dry_run: bool = False,
-    alert_on_error: bool = True,
 ) -> dict[str, Any]:
-    """Run every stage, isolate failures, and send an alert when appropriate."""
+    """Run all stages and collect errors without blocking subsequent stages."""
     date = snapshot_date or today_str()
-    stats: dict[str, Any] = {"snapshot_date": date}
-    errors: list[str] = []
-
-    stages: list[tuple[str, Any]] = [
-        ("fetch", lambda: run_fetch(periods, date)),
-        ("enrich", lambda: run_enrich(date)),
-        ("summarize", lambda: run_summarize(date)),
-        ("notify", lambda: run_notify(date, dry_run=dry_run)),
-    ]
-
-    for name, fn in stages:
-        try:
-            result = fn()
-            stats[name] = result
-            # Fetch isolates period failures, so propagate its error list here.
-            errors.extend(result.get("errors", []) if isinstance(result, dict) else [])
-        except Exception as exc:  # noqa: BLE001 — isolate pipeline stages
-            log.exception("阶段 %s 失败", name)
-            stats[name] = {"error": str(exc)}
-            errors.append(f"{name}: {exc}")
-
-    stats["status"] = "ok" if not errors else "partial"
-    stats["errors"] = errors
-
-    # Surface unattended failures instead of relying solely on cron logs.
-    if errors and alert_on_error and not dry_run:
-        send_alert(
-            f"GitHub Trending 任务异常（{date}）",
-            "\n".join(f"- **{e}**" for e in errors),
-        )
-
-    return stats
+    return run_stages(
+        "GitHub",
+        date,
+        fetch=lambda: run_fetch(periods, date),
+        enrich=lambda: run_enrich(date),
+        summarize=lambda: run_summarize(date),
+    )
 
 
 def run_reparse(snapshot_date: str, periods: list[Period]) -> dict[str, Any]:
@@ -195,7 +144,6 @@ def run_reparse(snapshot_date: str, periods: list[Period]) -> dict[str, Any]:
 
     This supports parser repairs and extraction of newly introduced fields.
     """
-    init_db()
     stats: dict[str, Any] = {"snapshot_date": snapshot_date, "periods": {}}
 
     for period in periods:

@@ -1,12 +1,12 @@
 [project]
 name = "trend-sift"
 version = "0.1.0"
-description = "聚合 GitHub Trending 与 Hacker News，使用 LLM 生成中文摘要并推送飞书"
+description = "聚合 GitHub Trending 与 Hacker News，使用 LLM 生成中文摘要"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 authors = [{ name = "trend-sift contributors" }]
-keywords = ["github-trending", "hacker-news", "feishu", "llm"]
+keywords = ["github-trending", "hacker-news", "llm"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "License :: OSI Approved :: MIT License",
@@ -66,10 +66,8 @@ branch = true
 omit = [
     "src/trend_sift/cli/*",
     "src/trend_sift/core/llm.py",
-    "src/trend_sift/notifications/*",
     "src/trend_sift/sources/*/enrich.py",
     "src/trend_sift/sources/*/fetcher.py",
-    "src/trend_sift/sources/*/notify.py",
     "src/trend_sift/sources/*/pipeline.py",
     "src/trend_sift/sources/*/summarize.py",
 ]

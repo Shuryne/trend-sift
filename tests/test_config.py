@@ -13,7 +13,6 @@ def test_settings_defaults_without_env_file() -> None:
     assert settings.periods == "daily,weekly,monthly"
     assert settings.request_delay == 2.0
     assert settings.hn_top_n == 25
-    assert settings.notify_mode == "digest"
     assert settings.llm_summary_initial_tokens == 1500
     assert settings.llm_summary_max_tokens == 6000
     assert settings.llm_summary_concurrency == 5
@@ -33,12 +32,10 @@ def test_settings_use_public_environment_names(monkeypatch: pytest.MonkeyPatch) 
     assert settings.db_path == Path("/tmp/trend-sift-test.db")
 
 
-def test_required_integrations_are_validated() -> None:
+def test_required_llm_settings_are_validated() -> None:
     settings = Settings(llm_base_url="", llm_api_key="", llm_model="")
     with pytest.raises(RuntimeError, match="LLM_BASE_URL"):
         settings.require_llm()
-    with pytest.raises(RuntimeError, match="FEISHU_WEBHOOK_URL"):
-        settings.require_feishu()
 
 
 def test_settings_reject_invalid_hn_limit() -> None:

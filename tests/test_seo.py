@@ -14,8 +14,6 @@ from trend_sift.api.app import create_app
 from trend_sift.core.config import settings
 from trend_sift.core.schema import init_db
 from trend_sift.core.store import connect
-from trend_sift.sources.github import notify as github
-from trend_sift.sources.hacker_news import notify as hn
 
 ORIGIN = "https://trends.example.org"
 UNTRUSTED = '</script><script>alert("bad")</script>'
@@ -197,19 +195,8 @@ def test_published_urls_survive_new_days_and_lag_changes(
         assert "test/new" in client.get("/archive/2025-02-02").text
 
 
-def test_config_and_notification_links(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_public_url_validation() -> None:
     assert settings.validate_public_url(ORIGIN + "/") == ORIGIN
     for unsafe in ["ftp://example.org", "https://user:pw@example.org", ORIGIN + "/path"]:
         with pytest.raises((ValueError, ValidationError)):
             settings.validate_public_url(unsafe)
-    monkeypatch.setattr(settings, "trend_sift_public_url", ORIGIN)
-    repo = github.PushItem("test/one", None, None, None, 1, 1, 1, True)
-    story = hn.PushItem("11", "Example", None, "", None, 101, 11, True, "2025-02-01")
-    for card, suffix in [
-        (github.build_card([repo], "daily", "2025-02-01"), "/archive/2025-02-01"),
-        (github.build_card([repo], "weekly", "2025-02-01"), "/?period=weekly&date=2025-02-01"),
-        (hn.build_card([story], "2025-01-30"), "/archive/2025-02-01"),
-    ]:
-        assert card["body"]["elements"][-1]["behaviors"][0]["default_url"] == ORIGIN + suffix
-    monkeypatch.setattr(settings, "trend_sift_public_url", "")
-    assert "查看本期中文榜单" not in str(github.build_card([repo], "daily", "2025-02-01"))
