@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     trend_sift_db_path: Path = PROJECT_ROOT / "data" / "trending.db"
     trend_sift_log_dir: Path = PROJECT_ROOT / "logs"
 
+    bookmark_token: str = ""
+
     @model_validator(mode="after")
     def validate_llm_token_range(self) -> "Settings":
         """Ensure the adaptive LLM token budget can only grow."""

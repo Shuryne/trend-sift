@@ -1,1 +1,1 @@
-"""Read-only HTTP interface for archived trends."""
+"""HTTP interface for archived trends and shared bookmarks."""

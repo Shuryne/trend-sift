@@ -195,3 +195,136 @@ def test_hn_edition_dates_map_to_content_dates(
             assert (
                 client.get("/api/hacker-news?date_basis=edition&date=0001-01-01").status_code == 422
             )
+
+
+def test_bookmarks_crud_and_passcode_protection(tmp_path: Path) -> None:
+    db = tmp_path / "bookmarks.db"
+    payload = {
+        "source": "github",
+        "item_key": "openai/codex",
+        "title": "openai/codex",
+        "url": "https://github.com/openai/codex",
+        "description": "Lightweight coding agent",
+        "summary_zh": "轻量级终端编程代理。",
+        "meta": {"stars": 12345, "stars_period": 800, "language": "Rust", "rank": 1},
+        "board_date": "2026-09-16",
+        "period": "daily",
+    }
+    with TestClient(create_app(db, bookmark_token="secret-123")) as client:
+        listing = client.get("/api/bookmarks")
+        assert listing.status_code == 200
+        assert listing.json() == {"auth_required": True, "items": []}
+
+        assert client.post("/api/bookmarks/verify").status_code == 401
+        assert (
+            client.post("/api/bookmarks/verify", headers={"X-Bookmark-Token": "wrong"}).status_code
+            == 401
+        )
+        assert client.post(
+            "/api/bookmarks/verify", headers={"X-Bookmark-Token": "secret-123"}
+        ).json() == {"ok": True, "auth_required": True}
+
+        assert client.post("/api/bookmarks", json=payload).status_code == 401
+        assert (
+            client.delete(
+                "/api/bookmarks", params={"source": "github", "item_key": "openai/codex"}
+            ).status_code
+            == 401
+        )
+
+        headers = {"X-Bookmark-Token": "secret-123"}
+        bad_url = {**payload, "url": "javascript:alert(1)"}
+        assert client.post("/api/bookmarks", json=bad_url, headers=headers).status_code == 422
+
+        saved = client.post("/api/bookmarks", json=payload, headers=headers)
+        assert saved.status_code == 200
+        body = saved.json()
+        assert body["source"] == "github"
+        assert body["item_key"] == "openai/codex"
+        assert body["meta"]["stars"] == 12345
+
+        updated = client.post(
+            "/api/bookmarks",
+            json={**payload, "summary_zh": "更新后的中文摘要。"},
+            headers=headers,
+        )
+        assert updated.status_code == 200
+        assert updated.json()["summary_zh"] == "更新后的中文摘要。"
+
+        items = client.get("/api/bookmarks").json()["items"]
+        assert len(items) == 1
+        assert items[0]["summary_zh"] == "更新后的中文摘要。"
+
+        deleted = client.delete(
+            "/api/bookmarks",
+            params={"source": "github", "item_key": "openai/codex"},
+            headers=headers,
+        )
+        assert deleted.status_code == 200
+        assert deleted.json() == {"deleted": True}
+        assert client.get("/api/bookmarks").json()["items"] == []
+
+
+def test_bookmarks_passwordless_mode_when_token_empty(tmp_path: Path) -> None:
+    db = tmp_path / "open-bookmarks.db"
+    payload = {
+        "source": "hacker-news",
+        "item_key": "98765",
+        "title": "Show HN: Example",
+        "url": "https://example.com/post",
+        "discussion_url": "https://news.ycombinator.com/item?id=98765",
+        "summary_zh": "一条测试摘要。",
+        "meta": {"points": 420, "num_comments": 88, "rank": 2},
+        "board_date": "2026-09-14",
+        "period": "daily",
+    }
+    with TestClient(create_app(db, bookmark_token="")) as client:
+        assert client.get("/api/bookmarks").json() == {"auth_required": False, "items": []}
+        assert client.post("/api/bookmarks/verify").json() == {"ok": True, "auth_required": False}
+        assert client.post("/api/bookmarks", json=payload).status_code == 200
+        assert len(client.get("/api/bookmarks").json()["items"]) == 1
+        assert client.delete(
+            "/api/bookmarks", params={"source": "hacker-news", "item_key": "98765"}
+        ).json() == {"deleted": True}
+
+
+def test_bookmark_field_validation_and_legacy_metadata(tmp_path: Path) -> None:
+    db = tmp_path / "legacy-bookmarks.db"
+    payload = {
+        "source": "github",
+        "item_key": "example/repo",
+        "title": "example/repo",
+        "url": "https://example.org/repo",
+        "board_date": "2026-09-16",
+        "period": "weekly",
+        "meta": {"language": "Go", "rank": 2, "first_seen": "2026-09-10", "is_new": False},
+    }
+    with TestClient(create_app(db, schedule_enabled=False, bookmark_token="")) as client:
+        for invalid in [
+            {"meta": {"language": {"name": "Go"}}},
+            {"meta": {"language": "a" * 129}},
+            {"meta": {"rank": 0}},
+            {"meta": {"stars": True}},
+            {"meta": {"points": "12"}},
+            {"meta": {"unknown": []}},
+            {"meta": {"first_seen": "2026-02-29"}},
+            {"board_date": "2026-13-01"},
+            {"period": "yearly"},
+            {"url": "https://"},
+            {"discussion_url": "http://bad host"},
+        ]:
+            assert client.post("/api/bookmarks", json={**payload, **invalid}).status_code == 422
+        assert client.get("/api/bookmarks").json()["items"] == []
+        saved = client.post("/api/bookmarks", json=payload)
+        assert saved.status_code == 200
+        assert saved.json()["meta"] == payload["meta"]
+        assert client.get("/api/bookmarks").json()["items"] == [saved.json()]
+        with connect(db) as conn:
+            conn.execute(
+                "UPDATE bookmarks SET meta_json=?, board_date='bad-date', period='unknown'",
+                ('{"language":{"name":"Go"}}',),
+            )
+        legacy = client.get("/api/bookmarks").json()["items"][0]
+        assert legacy["title"] == payload["title"]
+        assert legacy["meta"] == {}
+        assert legacy["board_date"] is None and legacy["period"] is None

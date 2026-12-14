@@ -2,21 +2,21 @@
 
 import asyncio
 import os
-import sqlite3
-from contextlib import asynccontextmanager, closing, suppress
-from datetime import date, timedelta
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import RequestResponseEndpoint
 
 from ..core.config import PROJECT_ROOT, settings
 from ..core.schema import init_db
 from ..scheduler import daily_loop
-from ..sources.github.config import Period
-from .schemas import GithubBoard, GithubItem, HackerNewsBoard, HackerNewsItem
+from .dependencies import BookmarkAccess, reader_for
+from .routes.boards import board_routes
+from .routes.bookmarks import bookmark_routes
+from .routes.likes import like_routes
 
 
 def create_app(
@@ -24,6 +24,7 @@ def create_app(
     web_dir: Path | None = None,
     *,
     schedule_enabled: bool | None = None,
+    bookmark_token: str | None = None,
 ) -> FastAPI:
     """Create an independently testable app with a shared persistent database."""
     database = (db_path or settings.db_path).resolve()
@@ -51,88 +52,20 @@ def create_app(
 
     app = FastAPI(title="trend-sift", lifespan=lifespan)
 
-    def read_connection() -> sqlite3.Connection:
-        conn = sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=10)
-        conn.row_factory = sqlite3.Row
-        return conn
+    @app.middleware("http")
+    async def index_policy(request: Request, call_next: RequestResponseEndpoint) -> Response:
+        response = await call_next(request)
+        path = request.url.path
+        if path.startswith(("/api/", "/docs", "/redoc", "/openapi.json")):
+            response.headers["X-Robots-Tag"] = "noindex"
+        if path.startswith(("/api/bookmarks", "/api/likes")):
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
 
-    @app.get("/api/health")
-    def health() -> dict[str, str]:
-        with closing(read_connection()) as conn:
-            conn.execute("SELECT 1 FROM gh_snapshots LIMIT 1")
-        return {"status": "ok"}
-
-    @app.get("/api/github", response_model=GithubBoard)
-    def github(
-        period: Period = "daily",
-        snapshot_date: Annotated[date | None, Query(alias="date")] = None,
-    ) -> GithubBoard:
-        with closing(read_connection()) as conn:
-            dates = [
-                r[0]
-                for r in conn.execute(
-                    "SELECT DISTINCT snapshot_date FROM gh_snapshots WHERE period=? "
-                    "ORDER BY snapshot_date DESC",
-                    (period,),
-                )
-            ]
-            selected = snapshot_date.isoformat() if snapshot_date else next(iter(dates), None)
-            rows = conn.execute(
-                """SELECT s.*, (SELECT summary_zh FROM gh_summaries m
-                   WHERE m.full_name=s.full_name AND trim(m.summary_zh) != ''
-                   ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS summary_zh,
-                   NOT EXISTS (SELECT 1 FROM gh_snapshots h
-                       WHERE h.full_name=s.full_name
-                       AND h.snapshot_date < s.snapshot_date) AS is_new,
-                   (SELECT COUNT(DISTINCT h.snapshot_date) FROM gh_snapshots h
-                       WHERE h.full_name=s.full_name
-                       AND h.snapshot_date <= s.snapshot_date) AS days_on_board,
-                   (SELECT MIN(h.snapshot_date) FROM gh_snapshots h
-                       WHERE h.full_name=s.full_name
-                       AND h.snapshot_date <= s.snapshot_date) AS first_seen
-                   FROM gh_snapshots s WHERE snapshot_date=? AND period=? ORDER BY rank""",
-                (selected, period),
-            ).fetchall()
-        return GithubBoard(
-            date=selected,
-            dates=dates,
-            updated_at=max((r["fetched_at"] for r in rows), default=None),
-            items=[GithubItem.model_validate(dict(r)) for r in rows],
-        )
-
-    @app.get("/api/hacker-news", response_model=HackerNewsBoard)
-    def hacker_news(
-        snapshot_date: Annotated[date | None, Query(alias="date")] = None,
-        date_basis: Literal["content", "edition"] = "content",
-    ) -> HackerNewsBoard:
-        # Storage and CLI use UTC content dates; the web groups boards by edition.
-        lag = timedelta(days=settings.hn_lag_days) if date_basis == "edition" else timedelta(0)
-        try:
-            content_date = snapshot_date - lag if snapshot_date else None
-        except OverflowError as exc:
-            raise HTTPException(422, "日期超出支持范围") from exc
-        with closing(read_connection()) as conn:
-            dates = [
-                r[0]
-                for r in conn.execute(
-                    "SELECT DISTINCT snapshot_date FROM hn_snapshots ORDER BY snapshot_date DESC"
-                )
-            ]
-            selected = content_date.isoformat() if content_date else next(iter(dates), None)
-            rows = conn.execute(
-                """SELECT s.*, (SELECT summary_zh FROM hn_summaries m
-                   WHERE m.object_id=s.object_id AND trim(m.summary_zh) != ''
-                   ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS summary_zh
-                   FROM hn_snapshots s WHERE snapshot_date=? ORDER BY rank""",
-                (selected,),
-            ).fetchall()
-        return HackerNewsBoard(
-            date=(date.fromisoformat(selected) + lag).isoformat() if selected else None,
-            dates=[(date.fromisoformat(day) + lag).isoformat() for day in dates],
-            content_date=selected,
-            updated_at=max((r["fetched_at"] for r in rows), default=None),
-            items=[HackerNewsItem.model_validate(dict(r)) for r in rows],
-        )
+    read_connection = reader_for(database)
+    app.include_router(board_routes(read_connection))
+    app.include_router(bookmark_routes(database, read_connection, BookmarkAccess(bookmark_token)))
+    app.include_router(like_routes(database, read_connection))
 
     if (frontend / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=frontend / "assets"), name="assets")
