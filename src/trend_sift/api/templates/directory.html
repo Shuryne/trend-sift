@@ -1,0 +1,27 @@
+{% if page.repositories %}
+  <section class="repo-directory board-panel" aria-label="上榜项目">
+    <div class="directory-filter" hidden>
+      <label class="sr-only" for="repo-search">搜索项目名、语言或简介</label>
+      <input id="repo-search" type="search" placeholder="搜索项目名、语言或简介…" autocomplete="off">
+      <span id="repo-count" role="status">{{ page.repositories|length }} 个项目</span>
+    </div>
+    <div class="directory-row directory-labels" aria-hidden="true">
+      <span>项目与简介</span><span>日榜最高</span><span>在榜天数</span><span>最近上榜</span>
+    </div>
+    {% for repo in page.repositories %}
+      <a class="directory-row" href="{{ repo.path }}" data-repo-action="directory">
+        <span class="directory-copy">
+          <strong>{{ repo.full_name }}</strong>
+          {% if repo.language %}<span>{{ repo.language }}</span>{% endif %}
+          {% if repo.summary_zh %}<span class="directory-description">{{ repo.summary_zh }}</span>{% endif %}
+        </span>
+        <span><span class="narrow-label">日榜最高 </span>{{ '#' ~ repo.daily_best if repo.daily_best else '—' }}</span>
+        <span><span class="narrow-label">在榜 </span>{{ repo.days }} 天</span>
+        <time datetime="{{ repo.last_seen }}"><span class="narrow-label">最近 </span>{{ repo.last_seen }}</time>
+      </a>
+    {% endfor %}
+    <p id="repo-empty" class="empty-state" hidden>未找到匹配的项目，试试其他关键词。</p>
+  </section>
+{% else %}
+  <p class="empty-state">暂时还没有符合条件的项目。</p>
+{% endif %}

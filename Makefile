@@ -54,6 +54,7 @@ web-install:  ## 安装前端锁定依赖
 	pnpm --dir web install --frozen-lockfile
 
 dev:  ## 同时启动本地前后端，Ctrl+C 一起停止
+	@test -f web/dist/.vite/manifest.json || $(MAKE) web-build
 	@uv run --frozen python scripts/dev.py
 
 web-dev:  ## 启动前端开发服务器（另一个终端运行 api-dev）

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f3f1ea">
+  <title>{{ page.title }}｜Trend Sift</title>
+  <meta name="description" content="{{ page.description }}">
+  {% if page.indexable %}
+  <link rel="canonical" href="{{ origin }}{{ page.path }}">
+  {% else %}
+  <meta name="robots" content="noindex">
+  {% endif %}
+  {% if settings_google %}<meta name="google-site-verification" content="{{ settings_google }}">{% endif %}
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:site_name" content="Trend Sift">
+  <meta property="og:title" content="{{ page.title }}｜Trend Sift">
+  <meta property="og:description" content="{{ page.description }}">
+  <meta property="og:url" content="{{ origin }}{{ page.path }}">
+  <meta property="og:image" content="{{ origin }}/assets/trend-sift-cover.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Trend Sift · 开源趋势与社区热帖">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="{{ origin }}/assets/trend-sift-cover.png">
+  {% if page.path == "/" %}
+  <script id="site-schema" type="application/ld+json">{{ {"@context":"https://schema.org","@type":"WebSite","name":"Trend Sift","url":origin ~ "/","inLanguage":"zh-CN"} | tojson }}</script>
+  {% endif %}
+  {% if icon %}<link rel="icon" type="image/svg+xml" href="/{{ icon }}">{% endif %}
+  {% for stylesheet in entry.get('css', []) %}
+  <link rel="stylesheet" href="/{{ stylesheet }}">
+  {% endfor %}
+</head>
+<body>
+<div id="root">
+  <div class="dashboard layout-single public-reader">
+    <a class="skip-link" href="#main">跳到内容</a>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="/" aria-label="Trend Sift 首页">
+          {% if brand %}<img class="brand-mark" src="/{{ brand }}" width="24" height="28" alt="">{% endif %}
+          trend sift<span class="brand-period">.</span>
+        </a>
+        <nav aria-label="浏览榜单" class="reader-nav">
+          {% for path, name in nav.items() %}
+          <a href="{{ path }}"{% if path == page.path %} aria-current="page"{% endif %}>{{ name }}</a>
+          {% endfor %}
+        </nav>
+      </div>
+    </header>
+    <main id="main">
+      {% if page.project %}
+        {% include "project.html" %}
+      {% else %}
+      <div class="reader-heading">
+        <h1>{{ page.heading }}</h1>
+        <p>{{ page.description }}</p>
+      </div>
+      {% if page.path == "/repos" %}
+        {% include "directory.html" %}
+      {% endif %}
+      {% if page.issues %}
+        {% for issue in page.issues %}
+          {% if loop.changed(issue.date[:7]) %}
+            <h2 class="month-heading">{{ issue.date[:4] }} 年 {{ issue.date[5:7]|int }} 月</h2>
+          {% endif %}
+          <a class="issue-line" href="/archive/{{ issue.date }}">
+            <time datetime="{{ issue.date }}">{{ issue.date[5:] }}</time>
+            <span>
+              {% if issue.repo %}<strong>{{ issue.repo }}</strong>{% endif %}
+              {% if issue.story %}<span lang="en">{{ issue.story }}</span>{% endif %}
+              {% if not (issue.repo or issue.story) %}查看当期榜单{% endif %}
+            </span>
+          </a>
+        {% endfor %}
+      {% elif page.path == "/archive" %}
+      <p class="empty-state">暂无归档</p>
+      {% endif %}
+      {% if page.seed and page.hn and page.github %}
+      <nav class="issue-jump" aria-label="本期内容">
+        <a href="#hacker-news">Hacker News</a><a href="#github">GitHub {{ label }}</a>
+      </nav>
+      {% endif %}
+      {% for kind, board in [('hacker-news',page.hn), ('github',page.github)] if board %}
+        {% set gh = kind == "github" %}
+        <section id="{{ kind }}" class="board-panel {{ 'github-panel' if gh else 'hn-panel' }}">
+          <header class="board-header">
+            <div class="board-title">
+              <h2>{{ 'GitHub Trending · ' ~ label if gh else 'Hacker News · 日榜' }}</h2>
+              <span class="count">{{ board.items | length }}</span>
+            </div>
+            <div class="board-subtitle">
+              {% if board.items %}
+                <time>{{ board.date if gh else board.content_date ~ ' · 内容日期（UTC）' }}</time>
+                {% if page.reader_url %}<a href="{{ page.reader_url }}">在趋势速览中查看</a>{% endif %}
+              {% endif %}
+            </div>
+          </header>
+          {% for item in board.items %}
+          <article class="trend-card">
+            <span class="rank">{{ "%02d"|format(item.rank) }}</span>
+            <div class="card-body">
+              <div class="card-heading {{ 'repo-heading' if gh else 'story-heading' }}">
+                {% set href = 'https://github.com/' ~ quote(item.full_name) if gh else article_url(item) %}
+                <h3><a href="{{ href }}" target="_blank" rel="noopener noreferrer">{{ item.full_name if gh else item.title }}</a></h3>
+                {% if gh and item.is_new %}<span class="new-marker" title="本站首次收录">NEW</span>{% endif %}
+              </div>
+              {% if gh and item.description %}<p class="original">{{ item.description }}</p>{% endif %}
+              {% if item.summary_zh %}<p class="summary">{{ item.summary_zh }}</p>{% endif %}
+              <div class="card-meta">
+                <div class="card-meta-stats">
+                  {% if gh %}
+                    {% if item.stars is not none %}<span>{{ "{:,}".format(item.stars) }} Stars</span>{% endif %}
+                    {% if item.stars_period is not none %}<span class="growth">{{ label[0] }}增 +{{ "{:,}".format(item.stars_period) }}</span>{% endif %}
+                    {% if item.language %}<span>{{ item.language }}</span>{% endif %}
+                    {% if item.history_path %}
+                    <a href="{{ item.history_path }}" data-repo-action="history" title="本站首次收录于 {{ item.first_seen }}">在榜 {{ item.days_on_board }} 天 · 查看历史</a>
+                    {% else %}
+                    <span title="本站首次收录于 {{ item.first_seen }}">在榜 {{ item.days_on_board }} 天</span>
+                    {% endif %}
+                    {% if item.previous_rank and item.previous_rank != item.rank %}
+                    <span>较上期{{ "上升" if item.previous_rank > item.rank else "下降" }} {{ (item.previous_rank - item.rank)|abs }} 位</span>
+                    {% endif %}
+                  {% else %}
+                    {% if item.points is not none %}<span>{{ item.points }} 分</span>{% endif %}
+                    <a href="{{ discussion_url(item) }}" target="_blank" rel="noopener noreferrer">{{ item.num_comments ~ " 条评论" if item.num_comments is not none else "HN 讨论" }}</a>
+                  {% endif %}
+                </div>
+                {% if page.reader_url %}
+                <div class="card-actions" data-like-source="{{ kind }}" data-like-key="{{ item.full_name if gh else item.object_id }}"></div>
+                {% endif %}
+              </div>
+            </div>
+          </article>
+          {% else %}
+          <p class="empty-state">本期暂无该榜单</p>
+          {% endfor %}
+        </section>
+      {% endfor %}
+      <nav class="date-pagination" aria-label="按日期翻页">
+        {% if page.github or not page.path %}<a href="/repos">项目库</a>{% endif %}
+        {% if page.previous %}<a rel="prev" href="{{ page.previous }}">上一期</a>{% endif %}
+        {% if page.path != '/archive' %}<a href="/archive">往期目录</a>{% endif %}
+        {% if page.following %}<a rel="next" href="{{ page.following }}">下一期</a>{% endif %}
+      </nav>
+      {% if page.seed and page.seed.published %}
+      <nav class="issue-jump" aria-label="近期日报">近期日报
+        {% for day in page.seed.published[:5] %}<a href="/archive/{{ day }}">{{ day[5:] }}</a>{% endfor %}
+      </nav>
+      {% endif %}
+      {% endif %}
+      <footer class="page-footer">
+        <span>摘要由 AI 生成，历史条目显示最新可用摘要。</span>
+        <a href="https://github.com/Shuryne/trend-sift">项目源码</a>
+      </footer>
+    </main>
+  </div>
+</div>
+{% if projects_script and (page.github or page.project or page.repositories) %}
+<script type="module" src="/{{ projects_script }}"></script>
+{% endif %}
+{% if (page.seed or page.reader_url) and entry.get("file") %}
+{% if page.seed %}
+<script type="application/json" id="reading-data">{{ page.seed | tojson }}</script>
+{% else %}
+<div id="reader-likes"></div>
+{% endif %}
+<script type="module" src="/{{ entry.file }}"></script>
+{% endif %}
+</body>
+</html>

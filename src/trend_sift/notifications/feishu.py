@@ -39,6 +39,18 @@ def fmt_num(n: int) -> str:
     return f"{n:,}"
 
 
+def issue_button(day: str, period: str = "daily") -> dict[str, Any]:
+    """Link to a public issue without replacing the upstream link."""
+    path = f"/archive/{day}" if period == "daily" else f"/?period={period}&date={day}"
+    return {
+        "tag": "button",
+        "text": {"tag": "plain_text", "content": "查看本期中文榜单"},
+        "type": "default",
+        "size": "small",
+        "behaviors": [{"type": "open_url", "default_url": settings.trend_sift_public_url + path}],
+    }
+
+
 def _sign(timestamp: str, secret: str) -> str:
     """Generate the Feishu HMAC-SHA256 signature for a timestamp."""
     string_to_sign = f"{timestamp}\n{secret}"

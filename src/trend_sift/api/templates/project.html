@@ -1,0 +1,111 @@
+{% set project = page.project %}
+{% set repo = project.repo %}
+{% macro board_link(day, period) -%}
+  <a href="{{ dashboard_path(day, period, project.published) }}#github" data-repo-action="edition"
+     title="查看 {{ day }} 的 GitHub {{ labels[period] }}"><time datetime="{{ day }}">{{ day }}</time></a>
+{%- endmacro %}
+<article class="repo-page" data-repository="{{ repo.slug }}">
+  <header class="repo-intro">
+    <div class="repo-crumb"><a href="/repos">项目库</a><span aria-hidden="true">/</span><span><span class="repo-platform">GitHub Trending </span>上榜历史</span></div>
+    <div class="repo-name">
+      <h1><span>{{ repo.full_name.split('/')[0] }}/</span><wbr>{{ repo.full_name.split('/')[1] }}</h1>
+      <a class="repo-source" href="https://github.com/{{ quote(repo.full_name) }}" target="_blank" rel="noopener noreferrer" data-repo-action="github">
+        访问 GitHub
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 13 13 3M4 3h9v9"/></svg>
+      </a>
+    </div>
+    {% if repo.summary_zh %}<p class="repo-summary">{{ repo.summary_zh }}</p>{% endif %}
+    <div class="repo-facts">
+      {% if repo.language %}<span>{{ repo.language }}</span>{% endif %}
+      {% if repo.stars is not none %}<span>{{ "{:,}".format(repo.stars) }} Stars</span>{% endif %}
+      <span>首次收录 <time>{{ repo.first_seen }}</time></span>
+      <span>最近上榜 <time>{{ repo.last_seen }}</time></span>
+    </div>
+  </header>
+  <section class="repo-overview" aria-labelledby="repo-ranks">
+    <div class="repo-section-title">
+      <h2 id="repo-ranks">上榜概览</h2>
+      <span>累计在榜 <strong>{{ repo.days }}</strong> 天</span>
+    </div>
+    <table class="repo-table">
+      <thead><tr><th>榜单</th><th>上榜天数</th><th>最佳排名</th><th>首次达到</th><th>最近上榜</th></tr></thead>
+      <tbody>
+        {% for history in project.histories %}
+        <tr>
+          <th scope="row">{{ labels[history.period] }}</th>
+          <td>{{ history.records|length }} 天</td>
+          <td class="best-rank">#{{ history.best.rank }}</td>
+          <td>{{ board_link(history.best.day, history.period) }}</td>
+          <td>{{ board_link(history.records[0].day, history.period) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="repo-note">同一天进入多个榜单只计一天。Star 总数取自最近上榜时的快照。</p>
+  </section>
+  {% if project.stories %}
+    <section class="repo-discussions" aria-labelledby="repo-hn">
+      <h2 id="repo-hn">Hacker News 讨论</h2>
+      {% for story in project.stories %}
+        <div class="repo-story">
+          <h3><a href="{{ discussion_url(story) }}" target="_blank" rel="noopener noreferrer" data-repo-action="discussion">{{ story.title }}</a></h3>
+          <div class="repo-facts">
+            <span>{{ story.content_date }} (UTC)</span>
+            {% if story.points is not none %}<span>{{ story.points }} 分</span>{% endif %}
+            {% if story.num_comments is not none %}<span>{{ story.num_comments }} 条评论</span>{% endif %}
+            {% if story.edition %}
+              <a href="{{ dashboard_path(story.edition, 'daily', project.published) }}#hacker-news" data-repo-action="edition">{{ story.edition }} 日报</a>
+            {% endif %}
+          </div>
+        </div>
+      {% endfor %}
+    </section>
+  {% endif %}
+  <section class="repo-history" aria-labelledby="repo-trend">
+    <h2 id="repo-trend">排名走势</h2>
+    {% for history in project.histories %}
+      {% set period = history.period %}
+      <input class="sr-only history-radio" id="show-{{ period }}" type="radio" name="period" aria-controls="chart-{{ period }}" {% if loop.first %}checked{% endif %}>
+      <label for="show-{{ period }}">{{ labels[period] }}</label>
+      <div class="history-panel" id="chart-{{ period }}">
+        <p class="repo-note">只列上榜日，日期不连续时折线断开。点击日期可查看当期榜单。</p>
+        {% if history.records|length > 1 %}
+        <div class="rank-figure" aria-hidden="true">
+          <div class="rank-plot">
+            <span class="rank-top">#1</span><span class="rank-bottom">#{{ history.ceiling }}</span>
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false">
+              {% for run in history.segments %}
+                <polyline points="{{ run }}" vector-effect="non-scaling-stroke" />
+              {% endfor %}
+            </svg>
+            {% for x, y in history.points %}
+              {% set item = history.records[loop.index0] %}
+              <span class="rank-point{% if item.rank == history.best.rank %} peak{% endif %}"
+                    style="left:{{ x }}%;top:{{ y }}%" data-rank="{{ item.day }} · #{{ item.rank }}"></span>
+            {% endfor %}
+            <span class="rank-tip" hidden></span>
+          </div>
+          <div class="rank-axis"><span>{{ history.records[-1].day }}</span><span>{{ history.records[0].day }}</span></div>
+        </div>
+        {% endif %}
+        <details class="history-rows" open>
+          <summary>{{ labels[period] }}明细 · {{ history.records|length }} 期</summary>
+          <table class="repo-table">
+            <thead><tr><th>上榜日期</th><th>排名</th><th>当{{ labels[period][0] }}新增</th><th>Star 总数</th></tr></thead>
+            <tbody>
+            {% for item in history.records %}
+              <tr>
+                <td>{{ board_link(item.day, period) }}</td>
+                <td{% if item.rank == history.best.rank %} class="best-rank"{% endif %}>#{{ item.rank }}</td>
+                <td>{{ "{:+,}".format(item.stars_period) if item.stars_period is not none else '—' }}</td>
+                <td>{{ "{:,}".format(item.stars) if item.stars is not none else '—' }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </details>
+      </div>
+    {% endfor %}
+  </section>
+  <nav class="date-pagination" aria-label="继续浏览"><a href="/repos">全部项目</a><a href="/github">GitHub 日榜</a></nav>
+</article>

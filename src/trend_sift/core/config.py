@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, HttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -60,8 +60,19 @@ class Settings(BaseSettings):
 
     trend_sift_db_path: Path = PROJECT_ROOT / "data" / "trending.db"
     trend_sift_log_dir: Path = PROJECT_ROOT / "logs"
-
     bookmark_token: str = ""
+    trend_sift_public_url: str = ""
+    google_site_verification: str = ""
+
+    @field_validator("trend_sift_public_url")
+    @classmethod
+    def validate_public_url(cls, value: str) -> str:
+        if not value.strip():
+            return ""
+        url = HttpUrl(value.strip())
+        if url.username or url.password or url.query or url.fragment or url.path != "/":
+            raise ValueError("TREND_SIFT_PUBLIC_URL 必须是站点根地址")
+        return str(url).rstrip("/")
 
     @model_validator(mode="after")
     def validate_llm_token_range(self) -> "Settings":

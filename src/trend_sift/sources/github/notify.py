@@ -12,7 +12,7 @@ from typing import Any, NamedTuple
 
 from ...core.config import NotifyMode, settings
 from ...core.store import connect, now_iso
-from ...notifications.feishu import fmt_num, send_card
+from ...notifications.feishu import fmt_num, issue_button, send_card
 from .config import Period
 from .store import days_on_board
 
@@ -136,6 +136,9 @@ def build_card(items: list[PushItem], period: Period, snapshot_date: str) -> dic
             ],
         }
     )
+
+    if settings.trend_sift_public_url and items:
+        elements.append(issue_button(snapshot_date, period))
 
     return {
         "schema": "2.0",

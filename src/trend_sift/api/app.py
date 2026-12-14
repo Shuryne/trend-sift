@@ -5,8 +5,7 @@ import os
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import RequestResponseEndpoint
 
@@ -14,9 +13,11 @@ from ..core.config import PROJECT_ROOT, settings
 from ..core.schema import init_db
 from ..scheduler import daily_loop
 from .dependencies import BookmarkAccess, reader_for
+from .pages import public_pages
 from .routes.boards import board_routes
 from .routes.bookmarks import bookmark_routes
 from .routes.likes import like_routes
+from .routes.repo_clicks import repo_click_routes
 
 
 def create_app(
@@ -66,18 +67,12 @@ def create_app(
     app.include_router(board_routes(read_connection))
     app.include_router(bookmark_routes(database, read_connection, BookmarkAccess(bookmark_token)))
     app.include_router(like_routes(database, read_connection))
+    app.include_router(repo_click_routes(database))
 
     if (frontend / "assets").is_dir():
         app.mount("/assets", StaticFiles(directory=frontend / "assets"), name="assets")
 
-    @app.get("/", include_in_schema=False)
-    def index() -> FileResponse:
-        if not (frontend / "index.html").is_file():
-            raise HTTPException(
-                503,
-                "前端未构建，请在 web 目录执行 pnpm install --frozen-lockfile && pnpm run build",
-            )
-        return FileResponse(frontend / "index.html")
+    app.include_router(public_pages(frontend, read_connection))
 
     return app
 

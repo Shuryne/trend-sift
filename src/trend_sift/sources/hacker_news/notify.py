@@ -9,8 +9,9 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...core.config import NotifyMode, settings
+from ...core.editions import edition_for
 from ...core.store import connect, now_iso
-from ...notifications.feishu import fmt_num, send_card
+from ...notifications.feishu import fmt_num, issue_button, send_card
 from . import models
 
 log = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ class PushItem:
     points: int
     num_comments: int
     is_new: bool
+    edition_date: str | None = None
 
     @property
     def hn_url(self) -> str:
@@ -121,6 +123,9 @@ def build_card(items: list[PushItem], snapshot_date: str) -> dict[str, Any]:
         }
     )
 
+    if settings.trend_sift_public_url and items:
+        elements.append(issue_button(items[0].edition_date or edition_for(snapshot_date)))
+
     return {
         "schema": "2.0",
         "config": {
@@ -156,8 +161,9 @@ def items_for(
         rows = conn.execute(
             """
             SELECT s.object_id, s.title, s.url, s.author,
-                   s.points, s.num_comments, m.summary_zh
+                   s.points, s.num_comments, m.summary_zh, e.edition_date
             FROM hn_snapshots s
+            LEFT JOIN hn_editions e ON e.content_date=s.snapshot_date
             LEFT JOIN hn_summaries m
               ON m.object_id = s.object_id
              AND m.prompt_version = ?
@@ -177,6 +183,7 @@ def items_for(
                 points=r["points"] or 0,
                 num_comments=r["num_comments"] or 0,
                 is_new=r["object_id"] not in notified,
+                edition_date=r["edition_date"],
             )
             for r in rows
         ]
