@@ -150,4 +150,6 @@ make check
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 trend-sift contributors
+[MIT + NO CLAUDE（MITNC-1.0）](LICENSE) © 2026 trend-sift contributors
+
+此前按 MIT 许可证发布的版本仍可依照当时随附的 MIT 条款使用。

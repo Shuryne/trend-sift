@@ -3,13 +3,13 @@ name = "trend-sift"
 version = "0.1.0"
 description = "聚合 GitHub Trending 与 Hacker News，使用 LLM 生成中文摘要"
 readme = "README.md"
-license = "MIT"
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [{ name = "trend-sift contributors" }]
 keywords = ["github-trending", "hacker-news", "llm"]
 classifiers = [
     "Development Status :: 3 - Alpha",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
