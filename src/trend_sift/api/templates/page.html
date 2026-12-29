@@ -43,6 +43,7 @@
           trend sift<span class="brand-period">.</span>
         </a>
         <nav aria-label="浏览榜单" class="reader-nav">
+          {% if not page.seed %}<a href="/#search" data-search-link>全站搜索</a>{% endif %}
           {% for path, name in nav.items() %}
           <a href="{{ path }}"{% if path == page.path %} aria-current="page"{% endif %}>{{ name }}</a>
           {% endfor %}
@@ -157,7 +158,7 @@
     </main>
   </div>
 </div>
-{% if projects_script and (page.github or page.project or page.repositories) %}
+{% if projects_script and (page.github or not page.seed) %}
 <script type="module" src="/{{ projects_script }}"></script>
 {% endif %}
 {% if (page.seed or page.reader_url) and entry.get("file") %}

@@ -83,7 +83,7 @@ async (page) => {
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
     );
-    check(!overflow, "Homepage overflow " + width);
+    check(overflow <= 0, "Homepage overflow " + width);
     const strip = page.locator(".edition-strip");
     check(await strip.isVisible() === (width <= 760), "Date strip at " + width);
     const row = page.locator(".trend-card .card-actions").first();

@@ -33,8 +33,14 @@ export default function TrendCard({
   const github = isGithub(item);
   const payload = itemToSharePayload(item, period, boardDate);
 
+  const id = `${payload.source}/${payload.itemKey.toLowerCase()}`;
   return (
-    <article className="trend-card">
+    <article
+      className="trend-card"
+      id={id}
+      aria-current={location.hash === "#" + id ? "location" : undefined}
+      tabIndex={-1}
+    >
       <span className="rank">{String(item.rank).padStart(2, "0")}</span>
       <div className="card-body">
         <div

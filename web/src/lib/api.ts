@@ -249,3 +249,47 @@ export async function deleteBookmark(
     throw new Error("取消收藏失败，请稍后重试。");
   }
 }
+
+export interface ArchiveFilters {
+  q: string;
+  source?: Source;
+  days?: 7 | 30 | 90;
+  start?: string;
+  end?: string;
+  sort?: "recent";
+}
+
+export interface ArchiveHit {
+  source: Source;
+  date: string | null;
+  content_date: string;
+  period: Period;
+  item: Item;
+}
+
+export interface ArchiveMatches {
+  total: number;
+  counts: Record<Source, number>;
+  all_time_total: number;
+  unfiltered_total: number;
+  items: ArchiveHit[];
+}
+
+export async function fetchMatches(
+  filters: ArchiveFilters,
+  offset: number,
+  limit: number,
+  signal: AbortSignal,
+): Promise<ArchiveMatches> {
+  const response = await fetch("/api/search", {
+    method: "POST",
+    credentials: "omit",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...filters, q: filters.q.trim(), offset, limit }),
+    signal,
+  });
+  if (!response.ok) throw new Error("无法搜索归档");
+  return response.json();
+}

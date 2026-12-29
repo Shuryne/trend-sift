@@ -1,14 +1,14 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   ArrowDownWideNarrow,
   Bookmark,
   Columns2,
   RefreshCw,
   Rows2,
-  Search,
-  X,
 } from "lucide-react";
 import brandMark from "./assets/brand-mark.svg";
+import ArchiveInput from "./components/ArchiveInput";
+import ArchiveResults from "./components/ArchiveResults";
 import BookmarksPanel from "./components/BookmarksPanel";
 import DateSelect, { IssueDate } from "./components/DateSelect";
 import {
@@ -23,6 +23,7 @@ import JournalBoards, {
 } from "./components/JournalBoards";
 import PasscodeDialog from "./components/PasscodeDialog";
 import { useArchiveNavigation } from "./hooks/useArchiveNavigation";
+import { useArchiveSearch } from "./hooks/useArchiveSearch";
 import { useBoards } from "./hooks/useBoards";
 import { useBookmarks } from "./hooks/useBookmarks";
 import { LikesContext, useBoardLikes } from "./hooks/useLikes";
@@ -45,12 +46,13 @@ function prefersSplit() {
 export default function App() {
   const { dates, navigate } = useArchiveNavigation();
   const [retry, setRetry] = useState(0);
-  const [search, setSearch] = useState("");
+  const search = useArchiveSearch();
+  const [savedQuery, setSavedQuery] = useState("");
   const [sort, setSort] = useState("rank");
   const [layoutSplit, setLayoutSplit] = useState(prefersSplit);
   const [active, setActive] = useState<ReaderTab>(() => {
-    if (window.location.hash === "#hacker-news") return "hacker-news";
-    if (window.location.hash === "#github" || dates.period !== "daily")
+    if (window.location.hash.startsWith("#hacker-news")) return "hacker-news";
+    if (window.location.hash.startsWith("#github") || dates.period !== "daily")
       return "github";
     return "featured";
   });
@@ -58,11 +60,11 @@ export default function App() {
   const [narrow, setNarrow] = useState(
     () => matchMedia("(max-width: 760px)").matches,
   );
-  const searchRef = useRef<HTMLInputElement>(null);
   const { toast, showToast } = useToast();
-  const bookmarks = useBookmarks(search, retry, showToast);
+  const bookmarks = useBookmarks(savedQuery, retry, showToast);
   const { unlocked, loading: loadingBookmarks, openPasscode } = bookmarks;
   const showSaved = savedSelected && unlocked;
+  const searching = search.active && !showSaved;
   const {
     boards,
     availableDates,
@@ -71,9 +73,9 @@ export default function App() {
     previousDate,
     nextDate,
     loading,
-  } = useBoards(dates, retry, search, sort);
+  } = useBoards(dates, retry, sort);
   const likes = useBoardLikes(
-    boards,
+    searching ? [] : boards,
     showSaved ? bookmarks.allItems : null,
     showToast,
   );
@@ -81,7 +83,7 @@ export default function App() {
 
   const split = layoutSplit && !narrow && !showSaved;
   const featured = !split && active === "featured";
-  const issueIsVisible = !showSaved && boards.some(({ panel, board, items }) =>
+  const issueIsVisible = !searching && !showSaved && boards.some(({ panel, board, items }) =>
     panel.period === dates.period && board?.date === currentDate && items.length > 0 &&
     (split || featured || panel.source === active),
   );
@@ -114,7 +116,7 @@ export default function App() {
   }, [unlocked, loadingBookmarks, openPasscode]);
 
   const refresh = () => setRetry((value) => value + 1);
-  const clear = () => setSearch("");
+  const clear = () => setSavedQuery("");
   const pagination = {
     dates,
     previous: previousDate,
@@ -142,38 +144,30 @@ export default function App() {
     const query = matchMedia("(max-width: 760px)");
     const change = () => setNarrow(query.matches);
     const hash = () => {
-      if (location.hash === "#github") selectSource("github");
-      if (location.hash === "#hacker-news") selectSource("hacker-news");
+      if (location.hash.startsWith("#github")) selectSource("github");
+      if (location.hash.startsWith("#hacker-news")) selectSource("hacker-news");
     };
-    function focusSearch(e: KeyboardEvent) {
-      if (
-        e.key !== "/" ||
-        e.metaKey ||
-        e.altKey ||
-        e.ctrlKey ||
-        e.isComposing ||
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        document.querySelector("dialog[open]")
-      )
-        return;
-      e.preventDefault();
-      searchRef.current?.focus();
-    }
     query.addEventListener("change", change);
     window.addEventListener("hashchange", hash);
-    window.addEventListener("keydown", focusSearch);
     return () => {
       query.removeEventListener("change", change);
       window.removeEventListener("hashchange", hash);
-      window.removeEventListener("keydown", focusSearch);
     };
   }, []);
+
+  useEffect(() => {
+    if (loading || searching || showSaved || !location.hash.includes("/")) return;
+    const target = document.getElementById(location.hash.slice(1));
+    if (target) {
+      target.scrollIntoView({ block: "center" });
+      target.focus({ preventScroll: true });
+    }
+  }, [loading, searching, showSaved]);
 
   return (
     <LikesContext.Provider value={likes}>
       <div
-        className={`dashboard journal ${split ? "layout-split" : "layout-single"}`}
+        className={`dashboard journal ${split ? "layout-split" : "layout-single"}${searching ? " searching" : ""}`}
       >
         <a className="skip-link" href="#main">
           跳到内容
@@ -190,36 +184,27 @@ export default function App() {
               />
               trend sift<span className="brand-period">.</span>
             </a>
-            <div className="search-box">
-              <Search size={17} aria-hidden="true" />
-              <input
-                ref={searchRef}
-                aria-label={showSaved ? "搜索收藏" : "搜索榜单"}
-                placeholder={showSaved ? "搜索收藏" : "在本期搜索"}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {search ? (
-                <button
-                  aria-label="清空搜索"
-                  onClick={() => {
-                    clear();
-                    searchRef.current?.focus();
-                  }}
-                >
-                  <X size={16} />
-                </button>
-              ) : (
-                <kbd aria-hidden="true">/</kbd>
-              )}
-            </div>
+            <ArchiveInput
+              saved={showSaved}
+              value={showSaved ? savedQuery : search.view.filters.q}
+              onChange={(q) => {
+                if (showSaved) setSavedQuery(q);
+                else if (q.trim()) search.change({ ...search.view.filters, q });
+                else if (searching) search.close();
+              }}
+              beforeFocus={search.beforeFocus}
+              onClose={showSaved ? clear : search.close}
+            />
             {unlocked && (
               <button
                 className="saved-toggle"
                 aria-label="收藏"
                 aria-pressed={showSaved}
                 title={showSaved ? "返回榜单" : "查看收藏"}
-                onClick={() => setShowSaved(!showSaved)}
+                onClick={() => {
+                  if (searching) search.close();
+                  setShowSaved(!showSaved);
+                }}
               >
                 <Bookmark
                   size={17}
@@ -235,109 +220,116 @@ export default function App() {
           </div>
         </header>
         <main id="main">
-          <div className="journal-layout">
-            <DateSelect
-              value={dates.date}
-              dates={availableDates}
-              currentDate={currentDate}
-              isRead={(date) => readIssues.has(`${dates.period}:${date}`)}
-              onChange={(date) => {
-                setShowSaved(false);
-                navigate({ ...dates, date });
-                window.scrollTo(0, 0);
-              }}
+          {searching ? (
+            <ArchiveResults
+              search={search}
+              bookmarks={bookmarks}
+              onShare={openShareCard}
+              onNotify={showToast}
             />
-            <div className="journal-sheet">
-              <header className="journal-head">
-                <IssueDate date={currentDate} heading={heading} />
-                <IssuePagination toolbar {...pagination} />
-              </header>
-              <div className="journal-tools">
-                {!split ? (
-                  <ReaderTabs
-                    active={showSaved ? null : active}
-                    onChange={selectSource}
+          ) : (
+            <div className="journal-layout">
+              <DateSelect
+                value={dates.date}
+                dates={availableDates}
+                currentDate={currentDate}
+                isRead={(date) => readIssues.has(`${dates.period}:${date}`)}
+                onChange={(date) => {
+                  setShowSaved(false);
+                  navigate({ ...dates, date });
+                  window.scrollTo(0, 0);
+                }}
+              />
+              <div className="journal-sheet">
+                <header className="journal-head">
+                  <IssueDate date={currentDate} heading={heading} />
+                  <IssuePagination toolbar {...pagination} />
+                </header>
+                <div className="journal-tools">
+                  {!split ? (
+                    <ReaderTabs
+                      active={showSaved ? null : active}
+                      onChange={selectSource}
+                    />
+                  ) : (
+                    <strong>双榜对读</strong>
+                  )}
+                  <div className="journal-actions">
+                    {!showSaved && (
+                      <label
+                        className={`sort-control${sort === "popular" ? " is-popular" : ""}`}
+                        title={sort === "popular" ? "热度优先" : "榜单顺序"}
+                      >
+                        <ArrowDownWideNarrow size={17} aria-hidden="true" />
+                        <select
+                          aria-label="排序方式"
+                          value={sort}
+                          onChange={(e) => setSort(e.target.value)}
+                        >
+                          <option value="rank">榜单顺序</option>
+                          <option value="popular">热度优先</option>
+                        </select>
+                      </label>
+                    )}
+                    <button
+                      aria-label="刷新"
+                      title="刷新"
+                      onClick={refresh}
+                      disabled={loading}
+                    >
+                      <RefreshCw
+                        size={15}
+                        className={loading ? "spin" : undefined}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    {!narrow && !showSaved && (
+                      <button
+                        aria-label={split ? "单栏" : "双栏"}
+                        title={split ? "单栏聚焦阅读" : "双栏同屏对比"}
+                        onClick={changeLayout}
+                      >
+                        {split ? <Rows2 size={16} /> : <Columns2 size={16} />}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {showSaved ? (
+                  <BookmarksPanel
+                    items={bookmarks.items}
+                    totalCount={bookmarks.totalCount}
+                    loading={bookmarks.loading}
+                    error={bookmarks.error}
+                    search={savedQuery}
+                    busyKeys={bookmarks.busyKeys}
+                    onToggleBookmark={bookmarks.toggle}
+                    onOpenShareCard={openShareCard}
+                    onOpenPasscode={bookmarks.openPasscode}
+                    onClearSearch={clear}
+                    onRetry={bookmarks.reload}
+                    onNotify={showToast}
                   />
                 ) : (
-                  <strong>双榜对读</strong>
+                  <JournalBoards
+                    active={active}
+                    split={split}
+                    boards={boards}
+                    bookmarks={bookmarks}
+                    onSource={(source) => {
+                      selectSource(source);
+                      window.scrollTo(0, 0);
+                    }}
+                    onPeriod={(period) => navigate(locationForPeriod(period))}
+                    onShare={openShareCard}
+                    onNotify={showToast}
+                    onRetry={refresh}
+                  />
                 )}
-                <div className="journal-actions">
-                  {!showSaved && (
-                    <label
-                      className={`sort-control${sort === "popular" ? " is-popular" : ""}`}
-                      title={sort === "popular" ? "热度优先" : "榜单顺序"}
-                    >
-                      <ArrowDownWideNarrow size={17} aria-hidden="true" />
-                      <select
-                        aria-label="排序方式"
-                        value={sort}
-                        onChange={(e) => setSort(e.target.value)}
-                      >
-                        <option value="rank">榜单顺序</option>
-                        <option value="popular">热度优先</option>
-                      </select>
-                    </label>
-                  )}
-                  <button
-                    aria-label="刷新"
-                    title="刷新"
-                    onClick={refresh}
-                    disabled={loading}
-                  >
-                    <RefreshCw
-                      size={15}
-                      className={loading ? "spin" : undefined}
-                      aria-hidden="true"
-                    />
-                  </button>
-                  {!narrow && !showSaved && (
-                    <button
-                      aria-label={split ? "单栏" : "双栏"}
-                      title={split ? "单栏聚焦阅读" : "双栏同屏对比"}
-                      onClick={changeLayout}
-                    >
-                      {split ? <Rows2 size={16} /> : <Columns2 size={16} />}
-                    </button>
-                  )}
-                </div>
               </div>
-
-              {showSaved ? (
-                <BookmarksPanel
-                  items={bookmarks.items}
-                  totalCount={bookmarks.totalCount}
-                  loading={bookmarks.loading}
-                  error={bookmarks.error}
-                  search={search}
-                  busyKeys={bookmarks.busyKeys}
-                  onToggleBookmark={bookmarks.toggle}
-                  onOpenShareCard={openShareCard}
-                  onOpenPasscode={bookmarks.openPasscode}
-                  onClearSearch={clear}
-                  onRetry={bookmarks.reload}
-                  onNotify={showToast}
-                />
-              ) : (
-                <JournalBoards
-                  active={active}
-                  split={split}
-                  boards={boards}
-                  bookmarks={bookmarks}
-                  onSource={(source) => {
-                    selectSource(source);
-                    window.scrollTo(0, 0);
-                  }}
-                  onPeriod={(period) => navigate(locationForPeriod(period))}
-                  onShare={openShareCard}
-                  onNotify={showToast}
-                  onRetry={refresh}
-                  onClearSearch={clear}
-                  searching={!!search.trim()}
-                />
-              )}
             </div>
-          </div>
-          {!showSaved && (
+          )}
+          {!searching && !showSaved && (
             <>
               <IssuePagination {...pagination} />
               {intro && <p className="issue-intro">{intro}</p>}

@@ -16,14 +16,16 @@ export function useShareCard(
 ) {
   const [sharing, setSharing] = useState<Selection | null>(null);
 
-  function openShareCard(target: SharePayload) {
+  function openShareCard(target: SharePayload, results?: SharePayload[]) {
     // Freeze the filtered order on open so resizing cannot move the selection.
-    const items = bookmarks
-      ? bookmarks.map(bookmarkToSharePayload)
-      : boards.flatMap(({ panel, boardDate, items }) => {
-          if (singleColumn && panel.source !== target.source) return [];
-          return items.map((item) => itemToSharePayload(item, panel.period, boardDate));
-        });
+    const items =
+      results ??
+      (bookmarks
+        ? bookmarks.map(bookmarkToSharePayload)
+        : boards.flatMap(({ panel, boardDate, items }) => {
+            if (singleColumn && panel.source !== target.source) return [];
+            return items.map((item) => itemToSharePayload(item, panel.period, boardDate));
+          }));
     const index = items.findIndex(
       (item) => item.source === target.source && item.itemKey === target.itemKey,
     );

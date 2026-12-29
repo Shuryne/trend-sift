@@ -1,3 +1,14 @@
+import { searchShortcut } from "./lib/shortcut";
+
+const searchLink = document.querySelector<HTMLAnchorElement>("[data-search-link]");
+if (searchLink) {
+  window.addEventListener("keydown", (event) => {
+    if (!searchShortcut(event)) return;
+    event.preventDefault();
+    searchLink.click();
+  });
+}
+
 // Progressive enhancements for the directory and server-rendered ranking charts.
 const search = document.querySelector<HTMLInputElement>("#repo-search");
 if (search) {

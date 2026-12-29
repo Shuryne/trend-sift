@@ -17,6 +17,11 @@ async (page) => {
       const items = route.request().postDataJSON().items;
       return route.fulfill({ json: items.map((item) => ({ ...item, count: 0, liked: false })) });
     }
+    if (pathname === "/api/search") {
+      const item = { rank: 1, full_name: "demo/history", language: "Go" };
+      return route.fulfill({ json: { total: 1, counts: { github: 1, "hacker-news": 0 },
+        items: [{ date: dates[0], content_date: dates[0], source: "github", period: "daily", item }] } });
+    }
     if (waitForBoards) await waitForBoards;
     const date = searchParams.get("date") || dates[0];
     const period = searchParams.get("period");
@@ -127,11 +132,12 @@ async (page) => {
     throw Error("Period switch lost the edition");
   }
 
-  const search = page.getByLabel("搜索榜单");
+  const search = page.getByLabel("全站搜索");
   await search.fill("demo");
   await link("First " + dates[1]).waitFor({ state: "hidden" });
-  await link("demo/weekly").waitFor();
+  await link("demo/history").waitFor();
   await search.fill("");
+  await link("demo/weekly").waitFor();
   await page.getByLabel("排序方式").selectOption("popular");
   if (await page.evaluate(() => performance.getEntriesByType("resource")
     .some(({ name }) => name.includes("ShareCardModal-")))) throw Error("Eager share modal");

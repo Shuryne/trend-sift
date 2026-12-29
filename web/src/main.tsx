@@ -7,6 +7,7 @@ import "./styles/index.css";
 import "./styles/share.css";
 import "./styles/reading.css";
 import "./styles/journal.css";
+import "./styles/lookup.css";
 import "./styles/repositories.css";
 
 const reader = document.getElementById("reader-likes");

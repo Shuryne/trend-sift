@@ -21,14 +21,16 @@ const number = new Intl.NumberFormat("zh-CN");
 
 export function ItemLink({
   url,
+  label,
   children,
 }: {
   url: string;
+  label?: string;
   children: ReactNode;
 }) {
   const href = safeUrl(url, "");
   return href ? (
-    <a href={href} target="_blank" rel="noopener noreferrer">
+    <a href={href} aria-label={label} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
   ) : (
@@ -41,9 +43,10 @@ type StatsProps = {
   variant: "board" | "bookmark" | "share";
   savedDate?: string;
   historyPath?: string | null;
+  highlight?: (text: string) => ReactNode;
 };
 
-export function ItemStats({ data, variant, savedDate, historyPath }: StatsProps) {
+export function ItemStats({ data, variant, savedDate, historyPath, highlight }: StatsProps) {
   const { meta, source, period } = data;
   const github = source === "github";
   const share = variant === "share";
@@ -72,7 +75,7 @@ export function ItemStats({ data, variant, savedDate, historyPath }: StatsProps)
                 : `+${number.format(meta.stars_period)}`}
             </span>
           )}
-          {meta.language && <span>{meta.language}</span>}
+          {meta.language && <span>{highlight ? highlight(meta.language) : meta.language}</span>}
           {board && meta.days_on_board != null && (
             <span
               title={`首次收录：${meta.first_seen}；截至所选日期，跨日／周／月榜按归档日期去重累计，非连续天数。`}
@@ -102,7 +105,7 @@ export function ItemStats({ data, variant, savedDate, historyPath }: StatsProps)
               ? "HN 讨论"
               : `${number.format(meta.num_comments)} 条评论`}
           </ItemLink>
-          {host && <span className="domain">{host}</span>}
+          {host && <span className="domain">{highlight ? highlight(host) : host}</span>}
         </>
       )}
       {savedDate && <span>收藏于 {savedDate}</span>}

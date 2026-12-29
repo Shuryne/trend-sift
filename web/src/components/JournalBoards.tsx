@@ -103,8 +103,6 @@ type BoardsProps = {
   onShare: ReturnType<typeof useShareCard>["openShareCard"];
   onNotify: (text: string) => void;
   onRetry: () => void;
-  onClearSearch: () => void;
-  searching: boolean;
 };
 
 export default function JournalBoards({
@@ -117,8 +115,6 @@ export default function JournalBoards({
   onShare,
   onNotify,
   onRetry,
-  onClearSearch,
-  searching,
 }: BoardsProps) {
   const featured = !split && active === "featured";
   return (
@@ -255,15 +251,8 @@ export default function JournalBoards({
                   </>
                 ) : (
                   <div className="empty-state">
-                    <h3>{searching ? "没有匹配的内容" : "这一天暂无归档"}</h3>
-                    <p>
-                      {searching
-                        ? "换个关键词，或清空搜索查看全部内容。"
-                        : "请选择其他日期，或等待抓取完成。"}
-                    </p>
-                    {searching && (
-                      <button onClick={onClearSearch}>清空搜索</button>
-                    )}
+                    <h3>这一天暂无归档</h3>
+                    <p>请选择其他日期，或等待抓取完成。</p>
                   </div>
                 )}
               </div>

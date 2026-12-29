@@ -33,18 +33,10 @@ function initialStates(useSeed = true, previous: PanelState[] = []): PanelState[
   });
 }
 
-function selectItems(items: Item[], query: string, sort: string) {
-  const matches = query
-    ? items.filter((item) => {
-        const fields = isGithub(item)
-          ? [item.summary_zh, item.full_name, item.description, item.language]
-          : [item.summary_zh, item.title];
-        return fields.join(" ").toLocaleLowerCase().includes(query);
-      })
-    : items;
-  if (sort !== "popular") return matches;
+function selectItems(items: Item[], sort: string) {
+  if (sort !== "popular") return items;
   const score = (item: Item) => (isGithub(item) ? item.stars : item.points) ?? 0;
-  return [...matches].sort((a, b) => score(b) - score(a));
+  return [...items].sort((a, b) => score(b) - score(a));
 }
 
 async function requestBoard(panel: Panel, date: string, signal: AbortSignal): Promise<PanelState> {
@@ -124,7 +116,7 @@ function useBoardRequests({ date, period }: ReadingLocation, retry: number) {
   return states;
 }
 
-export function useBoards(dates: ReadingLocation, retry: number, search: string, sort: string) {
+export function useBoards(dates: ReadingLocation, retry: number, sort: string) {
   const states = useBoardRequests(dates, retry);
   const availableDates = issueDates(states, dates.period);
   const currentDate = dates.date || boardsDay(states, dates.period) || availableDates[0] || "";
@@ -137,7 +129,6 @@ export function useBoards(dates: ReadingLocation, retry: number, search: string,
   }
 
   const boards = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
     const visible: VisibleBoard[] = [];
     panels.forEach((panel, index) => {
       if (panel.source === "github" && panel.period !== dates.period) return;
@@ -146,12 +137,12 @@ export function useBoards(dates: ReadingLocation, retry: number, search: string,
       visible.push({
         ...state,
         panel,
-        items: selectItems(board?.items ?? [], query, sort),
+        items: selectItems(board?.items ?? [], sort),
         boardDate: board?.content_date || board?.date || dates.date || null,
       });
     });
     return visible;
-  }, [states, dates.date, dates.period, search, sort]);
+  }, [states, dates.date, dates.period, sort]);
 
   return {
     boards,
