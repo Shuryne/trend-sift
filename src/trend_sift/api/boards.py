@@ -7,6 +7,24 @@ from ..core.config import settings
 from ..sources.github.config import Period
 from .schemas import GithubBoard, GithubItem, HackerNewsBoard, HackerNewsItem
 
+# Board and archive search rows must agree on summaries and historical metrics.
+GITHUB_SUMMARY = """(SELECT summary_zh FROM gh_summaries m
+               WHERE m.full_name=s.full_name COLLATE NOCASE
+                 AND trim(m.summary_zh, char(9,10,13,32)) != ''
+               ORDER BY m.created_at DESC, m.id DESC LIMIT 1)"""
+HN_SUMMARY = """(SELECT summary_zh FROM hn_summaries m
+           WHERE m.object_id=s.object_id AND trim(m.summary_zh) != ''
+           ORDER BY m.created_at DESC, m.id DESC LIMIT 1)"""
+GITHUB_HISTORY = """NOT EXISTS (SELECT 1 FROM gh_snapshots h
+               WHERE h.full_name=s.full_name COLLATE NOCASE
+               AND h.snapshot_date < s.snapshot_date) AS is_new,
+           (SELECT COUNT(DISTINCT h.snapshot_date) FROM gh_snapshots h
+               WHERE h.full_name=s.full_name COLLATE NOCASE
+               AND h.snapshot_date <= s.snapshot_date) AS days_on_board,
+           (SELECT MIN(h.snapshot_date) FROM gh_snapshots h
+               WHERE h.full_name=s.full_name COLLATE NOCASE
+               AND h.snapshot_date <= s.snapshot_date) AS first_seen"""
+
 
 def github_board(conn: sqlite3.Connection, period: Period, day: str | None) -> GithubBoard:
     dates = [
@@ -20,21 +38,9 @@ def github_board(conn: sqlite3.Connection, period: Period, day: str | None) -> G
     selected = day or next(iter(dates), None)
     previous = next((d for d in dates if selected and d < selected), None)
     rows = conn.execute(
-        """SELECT s.*, p.rank AS previous_rank,
+        f"""SELECT s.*, p.rank AS previous_rank,
            '/repo/' || project.slug AS history_path,
-           (SELECT summary_zh FROM gh_summaries m
-               WHERE m.full_name=s.full_name COLLATE NOCASE
-                 AND trim(m.summary_zh, char(9,10,13,32)) != ''
-               ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS summary_zh,
-           NOT EXISTS (SELECT 1 FROM gh_snapshots h
-               WHERE h.full_name=s.full_name COLLATE NOCASE
-               AND h.snapshot_date < s.snapshot_date) AS is_new,
-           (SELECT COUNT(DISTINCT h.snapshot_date) FROM gh_snapshots h
-               WHERE h.full_name=s.full_name COLLATE NOCASE
-               AND h.snapshot_date <= s.snapshot_date) AS days_on_board,
-           (SELECT MIN(h.snapshot_date) FROM gh_snapshots h
-               WHERE h.full_name=s.full_name COLLATE NOCASE
-               AND h.snapshot_date <= s.snapshot_date) AS first_seen
+           {GITHUB_SUMMARY} AS summary_zh, {GITHUB_HISTORY}
            FROM gh_snapshots s LEFT JOIN gh_public_repos project ON project.slug=s.full_name
            LEFT JOIN gh_snapshots p
                ON p.full_name=s.full_name COLLATE NOCASE AND p.period=s.period AND p.snapshot_date=?
@@ -71,9 +77,7 @@ def hn_board(
                 date.fromisoformat(selected) - timedelta(days=settings.hn_lag_days)
             ).isoformat()
     rows = conn.execute(
-        """SELECT s.*, (SELECT summary_zh FROM hn_summaries m
-           WHERE m.object_id=s.object_id AND trim(m.summary_zh) != ''
-           ORDER BY m.created_at DESC, m.id DESC LIMIT 1) AS summary_zh
+        f"""SELECT s.*, {HN_SUMMARY} AS summary_zh
            FROM hn_snapshots s WHERE snapshot_date=? ORDER BY rank""",
         (content if selected in dates else None,),
     ).fetchall()

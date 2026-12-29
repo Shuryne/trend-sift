@@ -68,6 +68,35 @@ class HackerNewsBoard(BaseModel):
 ItemSource = Literal["github", "hacker-news"]
 
 
+class SearchQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    q: str = Field(min_length=1, max_length=120, pattern=r"^[^\x00]+$")
+    source: ItemSource | None = None
+    days: Literal[7, 30, 90] | None = None
+    start: BoardDate | None = None
+    end: BoardDate | None = None
+    sort: Literal["relevance", "recent"] = "relevance"
+    limit: int = Field(default=20, ge=1, le=100)
+    offset: int = Field(default=0, ge=0, le=1_000_000)
+
+
+class SearchHit(BaseModel):
+    source: ItemSource
+    period: Period
+    date: str | None
+    content_date: str
+    item: GithubItem | HackerNewsItem
+
+
+class SearchResults(BaseModel):
+    total: int
+    counts: dict[ItemSource, int]
+    all_time_total: int
+    unfiltered_total: int
+    items: list[SearchHit]
+
+
 class LikeTarget(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

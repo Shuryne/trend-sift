@@ -59,7 +59,7 @@ def create_app(
         path = request.url.path
         if path.startswith(("/api/", "/docs", "/redoc", "/openapi.json")):
             response.headers["X-Robots-Tag"] = "noindex"
-        if path.startswith(("/api/bookmarks", "/api/likes")):
+        if path.startswith(("/api/bookmarks", "/api/likes", "/api/search")):
             response.headers["Cache-Control"] = "private, no-store"
         return response
 

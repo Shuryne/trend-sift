@@ -1,7 +1,9 @@
 """Archive health and public board endpoints."""
 
 from contextlib import closing
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
 
@@ -9,7 +11,8 @@ from ...core.editions import hn_dates
 from ...sources.github.config import Period
 from ..boards import github_board, hn_board
 from ..dependencies import ReadConnection
-from ..schemas import BoardDate, GithubBoard, HackerNewsBoard
+from ..schemas import BoardDate, GithubBoard, HackerNewsBoard, SearchQuery, SearchResults
+from ..search import search_archive
 
 
 def board_routes(read_connection: ReadConnection) -> APIRouter:
@@ -42,5 +45,24 @@ def board_routes(read_connection: ReadConnection) -> APIRouter:
                 )
             except OverflowError as exc:
                 raise HTTPException(422, "日期超出支持范围") from exc
+
+    @router.post("/search")
+    def search(payload: SearchQuery) -> SearchResults:
+        start, end = payload.start, payload.end
+        if payload.days:
+            if start or end:
+                raise HTTPException(422, "请选择一种日期范围")
+            end = datetime.now(ZoneInfo("Asia/Shanghai")).date()
+            start = end - timedelta(days=payload.days - 1)
+        if start and end and start > end:
+            raise HTTPException(422, "开始日期不能晚于结束日期")
+        with closing(read_connection()) as conn:
+            conn.execute("BEGIN")
+            return search_archive(
+                conn,
+                payload,
+                start.isoformat() if start else None,
+                end.isoformat() if end else None,
+            )
 
     return router

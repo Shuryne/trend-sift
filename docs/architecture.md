@@ -35,6 +35,7 @@
 | `GET /api/health` | 检查归档数据库可读性 |
 | `GET /api/github?period=daily&date=YYYY-MM-DD` | 周期支持 `daily`、`weekly`、`monthly` |
 | `GET /api/hacker-news?date=YYYY-MM-DD` | 默认按内容日查询，加 `date_basis=edition` 按期号查询，`content_date` 为 UTC 内容日 |
+| `POST /api/search` | 查询公开归档，返回去重条目、来源计数及扩大筛选范围后的数量 |
 | `GET /api/bookmarks` | 返回私密收藏列表 |
 | `POST /api/bookmarks/verify` | 验证收藏口令 |
 | `POST /api/bookmarks`、`DELETE /api/bookmarks` | 保存收藏，或按 `source` 与 `item_key` 删除 |
@@ -45,6 +46,16 @@
 榜单接口省略日期时取该来源和周期的最新数据。返回 `date`、倒序 `dates`、`updated_at` 和 `items`。合法日期无快照时列表为空，非法日期或周期返回 422。GitHub 的 `is_new`、`first_seen` 和 `days_on_board` 只使用截至所选日期的记录，跨周期按天去重。`previous_rank` 取同周期上一份可用榜单的排名。
 
 GitHub 收藏按仓库名忽略大小写去重，保留展示名称。所有收藏接口都要求有效的 `X-Bookmark-Token`。缺少或口令错误时返回 401，服务端未配置口令时返回 404。`likes` 按来源、条目标识、匿名访客 ID 去重，跨日期与榜单共享赞数。点赞写入在同一事务中检查条目和当前状态，重复设置相同状态不增加计数。无有效身份、条目不存在、请求过频分别返回 401、404、429。部署时参见[收藏与点赞](deployment.md#收藏与点赞)。
+
+## 全站搜索
+
+[查询实现](../src/trend_sift/api/search.py) 只读 SQLite 公开快照和最新有效摘要，不查询收藏、原文正文或 README。无需建索引或回填。输入多个词时要求全部命中，可以分布在 GitHub 仓库名、描述、语言和中文摘要，或 HN 标题、域名和中文摘要中。仓库名或标题完整匹配优先，其次为连续短语、标题多词、其他字段。
+
+- `POST /api/search` 接收 JSON，例如 `{"q":"Rust 数据库","source":"github","days":30}`。关键词 1～120 字符，`source` 可省略或填 `github`、`hacker-news`。`sort` 可填 `relevance` 或 `recent`。`offset` 从 0 开始，`limit` 默认 20、最大 100。
+- `days` 支持 7、30、90，按上海自然日含当天计算。也可指定 `start`、`end` 中的一个或两个（含首尾日期），两种方式互斥。日期按期号计算，HN 另返回 UTC 内容日。先匹配快照，再按仓库名（忽略大小写）或帖子 ID 选范围内最近命中的一次。同日优先日榜、周榜、月榜。
+- `total` 为筛选结果数，`counts` 为所选时间内各来源数量，`all_time_total` 仅去除时间限制，`unfiltered_total` 同时去除时间和来源限制。
+- 普通查询通过请求体传词，前端不携带 Cookie 或来源地址。应用不落库、不记录关键词，响应为 `private, no-store`。部署时应避免在代理和监控系统里采集请求体。
+- 最近搜索使用当前站点的 `localStorage`。启用记录时，离开结果页会在 `sessionStorage` 暂存本标签页的条件和位置，供刷新和返回使用。关闭开关同时清空最近记录。其他浏览器配置不共享该列表。手动复制的链接包含当前查询，不含最近记录或收藏。
 
 ## 项目库与上榜历史
 
