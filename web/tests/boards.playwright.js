@@ -2,7 +2,9 @@
 // playwright-cli open about:blank
 // playwright-cli run-code --filename tests/boards.playwright.js
 async (page) => {
-  const dates = ["2026-12-12", "2026-12-11", "2026-12-10"];
+  const dates = [12, 11, 10, 9, 7, 6, 5, 4, 3, 2, 1]
+    .map((day) => "2026-12-" + String(day).padStart(2, "0"));
+  let waitForBoards;
   const errors = [];
   page.setDefaultTimeout(4000);
   page.on("pageerror", (error) => errors.push(error.message));
@@ -15,6 +17,7 @@ async (page) => {
       const items = route.request().postDataJSON().items;
       return route.fulfill({ json: items.map((item) => ({ ...item, count: 0, liked: false })) });
     }
+    if (waitForBoards) await waitForBoards;
     const date = searchParams.get("date") || dates[0];
     const period = searchParams.get("period");
     if (pathname === "/api/github" && period === "monthly") {
@@ -74,6 +77,49 @@ async (page) => {
   await page.goForward();
   await link("First " + dates[1]).waitFor();
   await button("双栏").click();
+  const strip = page.locator(".edition-strip");
+  const positions = () => page.locator(".edition-strip button, .issue-date time span:last-child")
+    .evaluateAll((nodes) => nodes.map((node) => {
+      const { x, y } = node.getBoundingClientRect();
+      return [node.ariaLabel, x, y];
+    }));
+  for (const width of [1567, 760, 390, 320]) {
+    await page.setViewportSize({ width, height: 1082 });
+    await strip.waitFor();
+    const before = await positions();
+    let release;
+    waitForBoards = new Promise((resolve) => { release = resolve; });
+    try {
+      for (const date of [dates[6], dates[0], dates[1]]) {
+        await strip.getByRole("button", { name: date, exact: true }).click();
+        await page.locator(".skeleton-list").first().waitFor();
+        if (await strip.locator('[aria-pressed="true"]').getAttribute("aria-label") !== date ||
+            JSON.stringify(await positions()) !== JSON.stringify(before)) {
+          throw Error("Date moved during loading: " + date + " at " + width);
+        }
+      }
+    } finally {
+      waitForBoards = null;
+      release();
+    }
+    await link("First " + dates[1]).waitFor();
+    if (JSON.stringify(await positions()) !== JSON.stringify(before)) {
+      throw Error("Date moved after loading at " + width);
+    }
+  }
+  await strip.getByRole("button", { name: dates[6] }).click();
+  await link("上一期").first().click();
+  await strip.getByRole("button", { name: dates[7], pressed: true }).waitFor();
+  if (await strip.locator("button").first().getAttribute("aria-label") !== dates[7]) {
+    throw Error("Paging past the edge should shift only one date");
+  }
+  await strip.getByRole("button", { name: dates[1] }).click();
+  await button("选择归档日期").click();
+  await day(dates[9], true).click();
+  await strip.getByRole("button", { name: dates[9], pressed: true }).waitFor();
+  await page.goBack();
+  await strip.getByRole("button", { name: dates[1], pressed: true }).waitFor();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await button("周榜").click();
   await link("demo/weekly").waitFor();
   const url = new URL(page.url());

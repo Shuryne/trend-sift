@@ -10,7 +10,7 @@ import {
 import { reading, type ReadingLocation } from "../lib/reading";
 
 type Panel = { key: string; source: Source; period: Period; title: string };
-type PanelState = { board: Board | null; error: string; loading: boolean };
+type PanelState = { board: Board | null; error: string; loading: boolean; dates: string[] };
 export type VisibleBoard = PanelState & {
   panel: Panel;
   boardDate: string | null;
@@ -24,10 +24,12 @@ const panels: Panel[] = [
   { key: "monthly", source: "github", period: "monthly", title: "GitHub · 月榜" },
 ];
 
-function initialStates(useSeed = true): PanelState[] {
-  return panels.map(({ key }) => {
+function initialStates(useSeed = true, previous: PanelState[] = []): PanelState[] {
+  return panels.map(({ key, period }, index) => {
     const board = useSeed ? reading?.boards[key] ?? null : null;
-    return { board, error: "", loading: !board };
+    // Keep the archive navigable while replacing the issue, even after a refresh.
+    const dates = board?.dates ?? previous[index]?.dates ?? reading?.periodDates[period] ?? [];
+    return { board, dates, error: "", loading: !board };
   });
 }
 
@@ -48,10 +50,11 @@ function selectItems(items: Item[], query: string, sort: string) {
 async function requestBoard(panel: Panel, date: string, signal: AbortSignal): Promise<PanelState> {
   try {
     const board = await fetchBoard(panel.source, panel.period, date, signal);
-    return { board, error: "", loading: false };
+    return { board, dates: board.dates, error: "", loading: false };
   } catch (reason) {
     return {
       board: null,
+      dates: [],
       error: reason instanceof Error ? reason.message : "读取失败，请重试。",
       loading: false,
     };
@@ -59,8 +62,8 @@ async function requestBoard(panel: Panel, date: string, signal: AbortSignal): Pr
 }
 
 function issueDates(states: PanelState[], period: Period) {
-  const days = states.flatMap(({ board }, index) =>
-    panels[index].period === period ? board?.dates ?? [] : [],
+  const days = states.flatMap(({ dates }, index) =>
+    panels[index].period === period ? dates : [],
   );
   return [...new Set(days)].sort().reverse();
 }
@@ -83,12 +86,15 @@ function useBoardRequests({ date, period }: ReadingLocation, retry: number) {
       !retry && initialDay === day && (day || reading?.period === latestPeriod)
         ? reading
         : null;
-    setStates(initialStates(Boolean(seed)));
+    setStates((previous) => initialStates(Boolean(seed), previous));
 
     async function load(panel: Panel, index: number, day: string) {
       const result = await requestBoard(panel, day, signal);
       if (!signal.aborted) {
-        setStates((current) => current.map((old, i) => (i === index ? result : old)));
+        setStates((current) => current.map((old, i) => {
+          if (i !== index) return old;
+          return result.board ? result : { ...result, dates: old.dates };
+        }));
       }
     }
 
@@ -108,7 +114,7 @@ function useBoardRequests({ date, period }: ReadingLocation, retry: number) {
           }
           if (!latest || !result.board || result.board.date === latest) return result;
           void load(panels[index], index, latest);
-          return { board: null, error: "", loading: true };
+          return { ...result, board: null, loading: true };
         }));
       });
     }
@@ -120,18 +126,13 @@ function useBoardRequests({ date, period }: ReadingLocation, retry: number) {
 
 export function useBoards(dates: ReadingLocation, retry: number, search: string, sort: string) {
   const states = useBoardRequests(dates, retry);
-  function datesFor(period: Period) {
-    const pending = states.some((state, index) => panels[index].period === period && !state.board);
-    if (pending && reading && !retry) return reading.periodDates[period];
-    return issueDates(states, period);
-  }
-  const availableDates = datesFor(dates.period);
+  const availableDates = issueDates(states, dates.period);
   const currentDate = dates.date || boardsDay(states, dates.period) || availableDates[0] || "";
   const previousDate = availableDates.find((date) => date < currentDate) || "";
   const nextDate = [...availableDates].reverse().find((date) => date > currentDate) || "";
 
   function locationForPeriod(period: Period): ReadingLocation {
-    const days = datesFor(period);
+    const days = issueDates(states, period);
     return { period, date: dates.date && days.includes(dates.date) ? dates.date : "" };
   }
 

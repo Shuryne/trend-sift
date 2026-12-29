@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 
 const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
+const stripSize = 7;
 const parseDate = (day: string) => new Date(day + "T00:00:00Z");
 const weekDay = (day: string) => weekdays[parseDate(day).getUTCDay()];
 const monthNames = [
@@ -52,6 +53,28 @@ type Props = {
   onChange: (value: string) => void;
 };
 
+function useEditionStrip(dates: string[], currentDate: string) {
+  // Pin by date since the newest-first list can grow and may have gaps.
+  const [newestVisible, setNewestVisible] = useState("");
+  const selected = dates.indexOf(currentDate);
+  const pinned = dates.indexOf(newestVisible);
+  let start = pinned;
+  if (pinned < 0 || selected < pinned - 1 || selected > pinned + stripSize) {
+    // Center a direct archive jump, but slide just one slot when paging past an edge.
+    start = selected - Math.floor(stripSize / 2);
+  } else if (selected === pinned - 1) {
+    start--;
+  } else if (selected === pinned + stripSize) {
+    start++;
+  }
+  start = Math.max(0, Math.min(start, dates.length - stripSize));
+  const newest = dates[start];
+  useEffect(() => {
+    if (newest) setNewestVisible(newest);
+  }, [newest]);
+  return dates.slice(start, start + stripSize).reverse();
+}
+
 export default function DateSelect({
   value,
   dates,
@@ -81,12 +104,7 @@ export default function DateSelect({
     Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0),
   ).getUTCDate();
 
-  // Dates are newest first and may contain gaps. Always include the current edition.
-  const start = Math.max(
-    0,
-    Math.min(dates.indexOf(currentDate) - 3, dates.length - 7),
-  );
-  const strip = dates.slice(start, start + 7).reverse();
+  const strip = useEditionStrip(dates, currentDate);
   const previous = months.filter((item) => item < month).at(-1);
   const next = months.find((item) => item > month);
 

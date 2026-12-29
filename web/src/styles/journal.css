@@ -1,3 +1,7 @@
+/* Switching from a full issue to a short loading or empty state must not recenter the page. */
+html:has(.journal) {
+  scrollbar-gutter: stable;
+}
 /* The toolbar and the paper share the same outer edges. */
 .journal {
   --content-width: var(--reader-width);
@@ -124,6 +128,7 @@
 }
 .issue-date time > span:first-child {
   font: normal var(--text-day)/0.97 var(--font-editorial);
+  inline-size: 1.12em;
   color: var(--vermilion);
   letter-spacing: -0.055em;
 }
@@ -549,6 +554,9 @@
 .layout-split .edition-strip {
   display: flex;
 }
+.layout-split .journal-sheet:has(.skeleton-list) {
+  min-height: 100vh;
+}
 @media (max-width: 760px) {
   .journal-layout {
     display: flex;
@@ -575,6 +583,9 @@
   min-height: 52px;
   padding: 5px 0;
   border-radius: var(--control-radius);
+}
+.edition-strip button:active:not(:disabled) {
+  transform: none;
 }
 .edition-strip :is(span, strong) {
   display: block;
